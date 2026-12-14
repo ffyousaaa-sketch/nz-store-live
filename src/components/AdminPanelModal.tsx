@@ -977,6 +977,18 @@ export function AdminPanelModal({
                   </div>
                   <div className="space-y-1">
                     <label className="block text-xs font-semibold text-slate-300">
+                      {lang === 'km' ? 'លេខទូរស័ព្ទទំនាក់ទំនង' : 'Contact Phone'}
+                    </label>
+                    <input
+                      type="text"
+                      value={cfgDraft.phone}
+                      onChange={(e) => setCfgDraft((p) => ({ ...p, phone: e.target.value }))}
+                      placeholder={lang === 'km' ? 'ឧ. 012 345 678' : 'e.g. 012 345 678'}
+                      className="w-full min-h-10 px-3 py-2 rounded-lg bg-[#090710] border border-white/15 text-sm text-white font-mono-num placeholder:text-slate-500 focus:outline-none focus:border-[#22d3ee]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-xs font-semibold text-slate-300">
                       {lang === 'km' ? 'អត្រាប្តូរប្រាក់ (1$ = ? ៛)' : 'KHR Rate (per $1)'}
                     </label>
                     <input

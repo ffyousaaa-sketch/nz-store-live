@@ -314,7 +314,7 @@ export const DEFAULT_OWNER_QR: OwnerQrConfig = {
   accountName: 'NZ STORE CAMBODIA',
   accountNumber: '001 889 542',
   telegram: '@nzstore_kh',
-  phone: '012 998 450',
+  phone: '096 753 4755',
   khrRate: 4100,
   qrImageDataUrl: null,
 };

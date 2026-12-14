@@ -118,13 +118,15 @@ export default function App() {
       const cfgSnap = await getDoc(doc(db, 'storeConfig', 'public'));
       if (cfgSnap.exists()) {
         const d = cfgSnap.data();
+        const rawPhone = d.phone !== undefined ? String(d.phone).trim() : DEFAULT_OWNER_QR.phone;
+        const resolvedPhone = rawPhone === '012 998 450' ? DEFAULT_OWNER_QR.phone : rawPhone;
         setStoreConfig({
           storeName: String(d.storeName || DEFAULT_OWNER_QR.storeName),
           bankName: String(d.bankName || DEFAULT_OWNER_QR.bankName),
           accountName: String(d.accountName || DEFAULT_OWNER_QR.accountName),
           accountNumber: String(d.accountNumber || DEFAULT_OWNER_QR.accountNumber),
-          telegram: String(d.telegram || DEFAULT_OWNER_QR.telegram),
-          phone: String(d.phone || DEFAULT_OWNER_QR.phone),
+          telegram: d.telegram !== undefined ? String(d.telegram) : DEFAULT_OWNER_QR.telegram,
+          phone: resolvedPhone,
           khrRate: Number(d.khrRate) || 4100,
           qrImageDataUrl: d.qrImageUrl ? String(d.qrImageUrl) : null,
         });
@@ -1080,8 +1082,8 @@ export default function App() {
                   <ShieldCheck className="w-4 h-4 text-[#22d3ee] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     {lang === 'km'
-                      ? `ធានាសុវត្ថិភាព ១០០% · មានបញ្ហាទាក់ទង ${storeConfig.telegram} ឬ ${storeConfig.phone}`
-                      : `100% Safe & Direct Top-Up · Support via ${storeConfig.telegram} or ${storeConfig.phone}`}
+                      ? `ធានាសុវត្ថិភាព ១០០% · មានបញ្ហាទាក់ទង ${[storeConfig.telegram, storeConfig.phone].filter(Boolean).join(' ឬ ')}`
+                      : `100% Safe & Direct Top-Up · Support via ${[storeConfig.telegram, storeConfig.phone].filter(Boolean).join(' or ')}`}
                   </span>
                 </div>
               </aside>
@@ -1137,8 +1139,13 @@ export default function App() {
           <div className="space-y-1">
             <p className="text-sm font-extrabold text-white">{storeConfig.storeName}</p>
             <p>
-              Telegram: {storeConfig.telegram} · Tel:{' '}
-              <span className="font-mono-num">{storeConfig.phone}</span>
+              {storeConfig.telegram && <>Telegram: {storeConfig.telegram}</>}
+              {storeConfig.telegram && storeConfig.phone && ' · '}
+              {storeConfig.phone && (
+                <>
+                  Tel: <span className="font-mono-num">{storeConfig.phone}</span>
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5">
