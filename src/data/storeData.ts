@@ -288,24 +288,9 @@ export const PAYMENT_METHODS: {
   subtitle: { km: string; en: string };
 }[] = [
   {
-    id: 'khqr',
-    name: 'KHQR (Bakong)',
-    subtitle: { km: 'ស្កេនបានគ្រប់ធនាគារនៅកម្ពុជា', en: 'Scan with any Cambodian banking app' },
-  },
-  {
     id: 'aba',
     name: 'ABA Bank',
     subtitle: { km: 'ផ្ទេរភ្លាមៗ គ្មានកម្រៃសេវា', en: 'Instant transfer, zero fees' },
-  },
-  {
-    id: 'acleda',
-    name: 'ACLEDA Mobile',
-    subtitle: { km: 'ទូទាត់រហ័ស ២៤/៧', en: 'Fast 24/7 confirmation' },
-  },
-  {
-    id: 'wing',
-    name: 'Wing Bank',
-    subtitle: { km: 'ងាយស្រួល និងសុវត្ថិភាព', en: 'Quick & reliable mobile transfer' },
   },
 ];
 

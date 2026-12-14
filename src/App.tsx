@@ -101,11 +101,10 @@ export default function App() {
   const [playerId, setPlayerId] = useState('');
   const [zoneId, setZoneId] = useState('');
   const [serverRegion, setServerRegion] = useState('SG / KH');
-  const [contactInput, setContactInput] = useState('');
   const [verifiedName, setVerifiedName] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [selectedPackageId, setSelectedPackageId] = useState<string>(GAMES.freefire.packages[2].id);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('khqr');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('aba');
 
   // Online shop cart state
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -450,7 +449,7 @@ export default function App() {
         ? `${currentGame.currencyName[lang]} (${selectedPackage.bonus})`
         : currentGame.currencyName[lang],
       accountInfo: accountLabel,
-      customerContact: contactInput.trim(),
+      customerContact: '',
       paymentMethod,
       totalUsd: selectedPackage.priceUsd,
     });
@@ -513,8 +512,8 @@ export default function App() {
           : lang === 'km'
             ? 'រួមបញ្ចូលថ្លៃដឹកជញ្ជូន $1.50'
             : 'Includes $1.50 delivery',
-      accountInfo: contactInput.trim() || user?.email || storeConfig.phone,
-      customerContact: contactInput.trim(),
+      accountInfo: user?.email || storeConfig.phone,
+      customerContact: '',
       paymentMethod,
       totalUsd: subtotal + shipping,
     });
@@ -978,7 +977,7 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     {PAYMENT_METHODS.map((method) => {
                       const active = paymentMethod === method.id;
                       return (
@@ -1059,25 +1058,6 @@ export default function App() {
                     </dd>
                   </div>
                 </dl>
-
-                <div className="pt-4 border-t border-white/10 space-y-1.5">
-                  <label
-                    htmlFor="contact-receipt"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    {lang === 'km'
-                      ? 'លេខទូរស័ព្ទ ឬ Telegram (សម្រាប់ទទួលវិក្កយបត្រ)'
-                      : 'Phone or Telegram (for receipt)'}
-                  </label>
-                  <input
-                    id="contact-receipt"
-                    type="text"
-                    value={contactInput}
-                    onChange={(e) => setContactInput(e.target.value)}
-                    placeholder="012 xxx xxx / @username"
-                    className="w-full min-h-10 px-3.5 py-2 rounded-lg bg-[#090710] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#22d3ee]"
-                  />
-                </div>
 
                 <div className="pt-4 border-t border-white/10 flex items-baseline justify-between gap-2">
                   <span className="text-sm font-semibold text-slate-200">

@@ -1,5 +1,5 @@
-import { ChangeEvent, useEffect, useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, Send, Sparkles, Upload, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Copy, Download, Send, Sparkles, X } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -118,7 +118,6 @@ export function CheckoutModal({
   onOrderCreated,
   onToast,
 }: CheckoutModalProps) {
-  const [slipName, setSlipName] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -130,7 +129,6 @@ export function CheckoutModal({
 
   useEffect(() => {
     if (checkout) {
-      setSlipName(null);
       setConfirmedOrder(null);
       setCopiedField(null);
       setSubmitting(false);
@@ -249,16 +247,6 @@ export function CheckoutModal({
     }
   };
 
-  const handleSlipUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setSlipName(file.name);
-      onToast(
-        lang === 'km' ? 'បានភ្ជាប់វិក្កយបត្របង់ប្រាក់រួចរាល់' : 'Payment slip attached'
-      );
-    }
-  };
-
   const handleConfirm = async () => {
     setSubmitting(true);
     const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -280,7 +268,7 @@ export function CheckoutModal({
         paymentMethod: checkout.paymentMethod,
         totalUsd: Math.round(checkout.totalUsd * 100) / 100,
         status: 'pending',
-        hasSlip: Boolean(slipName),
+        hasSlip: false,
         adminNote: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -303,7 +291,7 @@ export function CheckoutModal({
         paymentMethod: checkout.paymentMethod,
         totalUsd: checkout.totalUsd,
         status: 'pending',
-        hasSlip: Boolean(slipName),
+        hasSlip: false,
         adminNote: '',
       };
 
@@ -551,28 +539,6 @@ export function CheckoutModal({
                   <span>{lang === 'km' ? 'ចម្លងលេខ' : 'Copy'}</span>
                 </button>
               </div>
-
-              <label className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-dashed border-white/20 hover:border-[#22d3ee]/60 cursor-pointer transition-colors">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Upload className="w-4 h-4 text-[#22d3ee] shrink-0" aria-hidden="true" />
-                  <span className="text-xs text-slate-300 truncate">
-                    {slipName
-                      ? slipName
-                      : lang === 'km'
-                        ? 'ភ្ជាប់រូបភាពវិក្កយបត្របង់ប្រាក់ (មិនបង្ខំ)'
-                        : 'Attach payment receipt screenshot (optional)'}
-                  </span>
-                </div>
-                <span className="text-xs font-semibold text-[#22d3ee] shrink-0">
-                  {lang === 'km' ? 'ជ្រើសរើស' : 'Browse'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleSlipUpload}
-                  className="sr-only"
-                />
-              </label>
             </div>
 
             <button
