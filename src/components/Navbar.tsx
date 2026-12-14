@@ -6,7 +6,6 @@ interface NavbarProps {
   storeName: string;
   activeTab: ActiveTab;
   lang: Lang;
-  isSignedIn: boolean;
   isAdmin: boolean;
   onSelectTab: (tab: ActiveTab) => void;
   onPrimaryAction: () => void;
@@ -16,7 +15,6 @@ export function Navbar({
   storeName,
   activeTab,
   lang,
-  isSignedIn,
   isAdmin,
   onSelectTab,
   onPrimaryAction,
@@ -34,13 +32,9 @@ export function Navbar({
     ? lang === 'km'
       ? 'គ្រប់គ្រងហាង'
       : 'Admin Panel'
-    : isSignedIn
-      ? lang === 'km'
-        ? 'ប្រវត្តិបញ្ជាទិញ'
-        : 'My Orders'
-      : lang === 'km'
-        ? 'ចូលគណនី'
-        : 'Sign In';
+    : lang === 'km'
+      ? 'ប្រវត្តិបញ្ជាទិញ'
+      : 'My Orders';
 
   const handleNavSelect = (id: ActiveTab) => {
     onSelectTab(id);

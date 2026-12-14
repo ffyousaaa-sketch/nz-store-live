@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
-  Box,
   CheckCircle2,
-  Flame,
   Gem,
   Globe,
   History,
   LogOut,
   ShieldCheck,
   ShoppingBag,
-  Swords,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
@@ -45,6 +43,8 @@ import {
   DiamondPackage,
   formatKhr,
   formatUsd,
+  GAME_AVATAR_CLASS,
+  GAME_AVATARS,
   GameId,
   GAMES,
   generateMockNickname,
@@ -111,9 +111,11 @@ export default function App() {
 
   // Modals & Toasts
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminGateOpen, setAdminGateOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const footerTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
   const pushToast = useCallback((message: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -313,20 +315,63 @@ export default function App() {
     document.title = `${storeConfig.storeName} | ហាងលក់ពេជ្រហ្គេមអនឡាញ Free Fire, Mobile Legends & Roblox`;
   }, [storeConfig.storeName]);
 
+  const clearAdminHash = useCallback(() => {
+    if (window.location.hash === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  // Discreet owner-only access via #admin URL hash
+  useEffect(() => {
+    if (!authReady) return;
+    const checkHash = () => {
+      if (window.location.hash === '#admin') {
+        if (isAdmin) {
+          setAdminGateOpen(false);
+          setAdminOpen(true);
+          clearAdminHash();
+        } else {
+          setAdminGateOpen(true);
+        }
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, [authReady, isAdmin, clearAdminHash]);
+
   const handleGoogleSignIn = async () => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      if (result.user.email === ADMIN_EMAIL) {
+      let hasAdminAccess =
+        Boolean(result.user.emailVerified) && result.user.email === ADMIN_EMAIL;
+
+      if (!hasAdminAccess && result.user.emailVerified) {
+        try {
+          const adminDoc = await getDoc(doc(db, 'admins', result.user.uid));
+          hasAdminAccess = adminDoc.exists();
+        } catch {
+          hasAdminAccess = false;
+        }
+      }
+
+      if (hasAdminAccess) {
+        setIsAdmin(true);
+        setAdminGateOpen(false);
+        setAdminOpen(true);
+        clearAdminHash();
         pushToast(
           lang === 'km'
             ? 'បានចូលជាម្ចាស់ហាង (Admin) រួចរាល់!'
             : 'Signed in as Store Admin!'
         );
       } else {
+        await signOut(auth);
+        setIsAdmin(false);
         pushToast(
           lang === 'km'
-            ? `សូមស្វាគមន៍ ${result.user.displayName || result.user.email}`
-            : `Welcome ${result.user.displayName || result.user.email}`
+            ? 'គណនីនេះមិនមែនជាម្ចាស់ហាងទេ។ មានតែម្ចាស់ហាងប៉ុណ្ណោះដែលអាចចូលបាន។'
+            : 'Access restricted to the store owner only.'
         );
       }
     } catch {
@@ -341,16 +386,35 @@ export default function App() {
   const handleSignOut = async () => {
     await signOut(auth);
     setAdminOpen(false);
+    setAdminGateOpen(false);
     pushToast(lang === 'km' ? 'បានចាកចេញពីគណនី' : 'Signed out');
   };
 
   const handleNavbarPrimaryAction = () => {
     if (isAdmin) {
       setAdminOpen(true);
-    } else if (user) {
-      setHistoryOpen(true);
     } else {
-      handleGoogleSignIn();
+      setHistoryOpen(true);
+    }
+  };
+
+  // Discreet 3-tap trigger on Footer copyright for store owner
+  const handleSecretFooterTap = () => {
+    const now = Date.now();
+    if (now - footerTapRef.current.lastTap > 1800) {
+      footerTapRef.current.count = 1;
+    } else {
+      footerTapRef.current.count += 1;
+    }
+    footerTapRef.current.lastTap = now;
+
+    if (footerTapRef.current.count >= 3) {
+      footerTapRef.current.count = 0;
+      if (isAdmin) {
+        setAdminOpen(true);
+      } else {
+        handleGoogleSignIn();
+      }
     }
   };
 
@@ -564,7 +628,6 @@ export default function App() {
         storeName={storeConfig.storeName}
         activeTab={activeTab}
         lang={lang}
-        isSignedIn={Boolean(user)}
         isAdmin={isAdmin}
         onSelectTab={handleSelectTab}
         onPrimaryAction={handleNavbarPrimaryAction}
@@ -609,7 +672,7 @@ export default function App() {
               >
                 <History className="w-3.5 h-3.5 text-[#ff5ca8]" aria-hidden="true" />
                 <span>
-                  {lang === 'km' ? 'ប្រវត្តិបញ្ជាទិញ' : 'My Orders'} ({orders.length})
+                  {lang === 'km' ? 'ប្រវត្តិបញ្ជាទិញ' : 'My Orders'} ({(user ? orders : guestOrders).length})
                 </span>
               </button>
 
@@ -640,32 +703,37 @@ export default function App() {
           </div>
 
           {/* Featured Storefront Banner */}
-          <div className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#100c1d]">
-            <div className="aspect-21/9 sm:aspect-24/9 min-h-[220px] max-h-[340px] w-full relative">
+          <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#0b0817] shadow-xl">
+            <div className="relative w-full aspect-[16/9] sm:aspect-auto sm:h-[330px] lg:h-[370px] overflow-hidden bg-[#0e1b3a]">
+              {/* Seamless pastel-blue ambient backdrop for ultra-wide desktop screens */}
+              <img
+                src={currentGame.banner}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="hidden sm:block absolute inset-0 w-full h-full object-cover opacity-55 blur-xl scale-110 pointer-events-none"
+              />
+
+              {/* Crisp unobstructed 16:9 NZ STORE custom banner */}
               <SafeImage
                 src={currentGame.banner}
                 alt={currentGame.bannerAlt}
-                fallbackTitle={currentGame.name}
-                className="w-full h-full object-cover"
+                fallbackTitle={storeConfig.storeName}
+                className="relative z-10 w-full h-full object-cover sm:object-contain"
               />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#090710]/95 via-[#090710]/70 to-[#090710]/25"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-[#090710]/90 via-transparent to-transparent"
-              />
+            </div>
 
-              <div className="absolute inset-0 p-6 sm:p-10 flex flex-col justify-end sm:justify-center max-w-2xl space-y-3">
-                <p className="text-xs font-semibold text-[#22d3ee] tracking-wide">
+            {/* Sleek high-contrast storefront caption bar below the artwork */}
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#100c1f]/95 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4">
+              <div className="space-y-0.5">
+                <p className="text-[11px] sm:text-xs font-semibold text-[#22d3ee] tracking-wide">
                   {activeTab === 'shop'
                     ? lang === 'km'
                       ? `${storeConfig.storeName} · ទំនិញអនឡាញ និងឧបករណ៍ហ្គេម`
                       : `${storeConfig.storeName} · Online Gear & Digital Cards`
                     : `${storeConfig.storeName} · ${currentGame.deliveryTime[lang]}`}
                 </p>
-                <h1 className="text-2xl sm:text-4xl font-extrabold text-white leading-[1.35]">
+                <h1 className="text-base sm:text-xl font-extrabold text-white leading-[1.35]">
                   {activeTab === 'shop'
                     ? lang === 'km'
                       ? 'ទំនិញអនឡាញ និងឧបករណ៍លេងហ្គេមគុណភាពខ្ពស់'
@@ -674,67 +742,82 @@ export default function App() {
                       ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
                       : `Instant ${currentGame.currencyName.en} Top-Up`}
                 </h1>
-                <p className="text-sm text-slate-300 leading-[1.7] max-w-xl hidden sm:block">
-                  {lang === 'km'
-                    ? 'មិនបាច់ចាំយូរ មិនបាច់ប្រើលេខសម្ងាត់គណនី។ ជ្រើសរើសកញ្ចប់ បញ្ចូល ID ហើយស្កេន KHQR ដើម្បីទទួលពេជ្រភ្លាមៗ។'
-                    : 'No password required. Select your diamond package, verify your Player ID, and scan KHQR for instant delivery.'}
-                </p>
               </div>
+              <p className="text-xs text-slate-400 leading-[1.6] max-w-sm hidden md:block text-right">
+                {lang === 'km'
+                  ? 'មិនបាច់ប្រើលេខសម្ងាត់ · ជ្រើសរើសកញ្ចប់ បញ្ចូល ID ហើយស្កេន KHQR ដើម្បីទទួលពេជ្រភ្លាមៗ'
+                  : 'No password needed · Pick a package, enter your ID, and scan KHQR for instant delivery'}
+              </p>
             </div>
           </div>
 
           {/* 4-Card Interactive Category Switcher */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
             {(
               [
                 {
                   id: 'freefire' as ActiveTab,
                   title: 'Free Fire',
-                  sub: lang === 'km' ? 'ពេជ្រ & Membership' : 'Diamonds & Passes',
-                  Icon: Flame,
-                  iconColor: 'text-orange-400',
+                  sub: lang === 'km' ? 'ពេជ្រ & Membership' : 'Diamonds & Pass',
+                  avatar: GAME_AVATARS.freefire,
+                  avatarClass: GAME_AVATAR_CLASS.freefire,
                 },
                 {
                   id: 'mlbb' as ActiveTab,
                   title: 'Mobile Legends',
                   sub: lang === 'km' ? 'ពេជ្រ & Weekly Pass' : 'Diamonds & WDP',
-                  Icon: Swords,
-                  iconColor: 'text-[#22d3ee]',
+                  avatar: GAME_AVATARS.mlbb,
+                  avatarClass: GAME_AVATAR_CLASS.mlbb,
                 },
                 {
                   id: 'roblox' as ActiveTab,
                   title: 'Roblox',
-                  sub: lang === 'km' ? 'Robux & Gift Card' : 'Robux & Gift Cards',
-                  Icon: Box,
-                  iconColor: 'text-violet-400',
+                  sub: lang === 'km' ? 'Robux & Gift Card' : 'Robux & Gift Card',
+                  avatar: GAME_AVATARS.roblox,
+                  avatarClass: GAME_AVATAR_CLASS.roblox,
                 },
                 {
                   id: 'shop' as ActiveTab,
                   title: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop',
-                  sub: lang === 'km' ? 'ឧបករណ៍ហ្គេម & កាត' : 'Gear & Digital Cards',
-                  Icon: ShoppingBag,
-                  iconColor: 'text-[#ff5ca8]',
+                  sub: lang === 'km' ? 'ឧបករណ៍ហ្គេម & កាត' : 'Gear & Gift Cards',
+                  avatar: null,
+                  avatarClass: '',
                 },
               ] as const
-            ).map(({ id, title, sub, Icon, iconColor }) => {
+            ).map(({ id, title, sub, avatar, avatarClass }) => {
               const active = activeTab === id;
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => handleSelectTab(id)}
-                  className={`flex items-center gap-3.5 p-4 rounded-xl text-left border transition-all cursor-pointer ${
+                  className={`flex items-center gap-2.5 sm:gap-3.5 p-2.5 sm:p-4 rounded-2xl text-left border transition-all cursor-pointer ${
                     active
                       ? 'border-[#ff1e8a] bg-gradient-to-br from-[#ff1e8a]/20 via-[#18122b] to-[#22d3ee]/10 shadow-lg shadow-[#ff1e8a]/15'
                       : 'border-white/10 bg-[#141026]/85 hover:border-white/25 hover:bg-[#191430]'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-xl bg-[#090710] border border-white/10 flex items-center justify-center shrink-0">
-                    <Icon className={`w-5 h-5 ${iconColor}`} aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-bold text-white truncate">{title}</p>
-                    <p className="text-xs text-slate-400 truncate mt-0.5">{sub}</p>
+                  {avatar ? (
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] overflow-hidden bg-[#090710] ring-1 ring-white/15 shrink-0 shadow-md">
+                      <img
+                        src={avatar}
+                        alt={title}
+                        referrerPolicy="no-referrer"
+                        className={avatarClass}
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] bg-gradient-to-br from-[#ff1e8a]/30 to-[#22d3ee]/25 ring-1 ring-white/15 flex items-center justify-center shrink-0 shadow-md">
+                      <ShoppingBag className="w-5 h-5 text-[#ff5ca8]" aria-hidden="true" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] sm:text-[15px] font-bold text-white leading-tight">
+                      {title}
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-slate-400 leading-snug mt-0.5">
+                      {sub}
+                    </p>
                   </div>
                 </button>
               );
@@ -1155,24 +1238,75 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"
-              onClick={() => (isAdmin ? setAdminOpen(true) : handleGoogleSignIn())}
-              className="text-slate-300 hover:text-white cursor-pointer"
-            >
-              {lang === 'km' ? 'ម្ចាស់ហាង (Admin)' : 'Store Admin'}
-            </button>
-            <button
-              type="button"
               onClick={() => setHistoryOpen(true)}
               className="text-slate-300 hover:text-white cursor-pointer"
             >
               {lang === 'km' ? 'ប្រវត្តិការបញ្ជាទិញ' : 'My Orders'}
             </button>
-            <span>
+            <span
+              onClick={handleSecretFooterTap}
+              className="select-none"
+            >
               © {new Date().getFullYear()} {storeConfig.storeName}
             </span>
           </div>
         </div>
       </footer>
+
+      {/* Discreet Owner Admin Login Gate (shown ONLY via #admin URL hash) */}
+      {adminGateOpen && !isAdmin && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="owner-admin-gate-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          onClick={() => {
+            setAdminGateOpen(false);
+            clearAdminHash();
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#120e22] border border-white/15 p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#22d3ee]/15 border border-[#22d3ee]/30 flex items-center justify-center text-[#22d3ee]">
+                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 id="owner-admin-gate-title" className="text-base font-bold text-white">
+                    {lang === 'km' ? 'ចូលគ្រប់គ្រងហាង (Admin)' : 'Store Owner Login'}
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    {lang === 'km' ? 'សម្រាប់ម្ចាស់ហាងតែប៉ុណ្ណោះ' : 'Authorized store owner only'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => {
+                  setAdminGateOpen(false);
+                  clearAdminHash();
+                }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>{lang === 'km' ? 'ចូលដោយគណនី Google ម្ចាស់ហាង' : 'Sign in with Owner Google'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <AdminPanelModal
@@ -1205,7 +1339,6 @@ export default function App() {
         user={user}
         orders={user ? orders : guestOrders}
         khrRate={storeConfig.khrRate}
-        onSignIn={handleGoogleSignIn}
         onClose={() => setHistoryOpen(false)}
         onToast={pushToast}
       />

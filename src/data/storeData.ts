@@ -78,10 +78,24 @@ export interface OrderRecord {
 
 export const KHR_RATE = 4100;
 
+const STORE_HERO_BANNER = '/assets/aistudio/file_00000000df048211a114ea2e79e13841_a86bd6d8.png';
+
 export const GAME_BANNERS: Record<GameId, string> = {
-  freefire: '/src/assets/images/nz_freefire_banner_1797217800137.jpg',
-  mlbb: '/src/assets/images/nz_mlbb_banner_1797217800382.jpg',
-  roblox: '/src/assets/images/nz_roblox_banner_1797217799670.jpg',
+  freefire: STORE_HERO_BANNER,
+  mlbb: STORE_HERO_BANNER,
+  roblox: STORE_HERO_BANNER,
+};
+
+export const GAME_AVATARS: Record<GameId, string> = {
+  freefire: '/assets/aistudio/Screenshot_20261214_164010_One_UI_Home_87ebbe06.jpg',
+  mlbb: '/assets/aistudio/Screenshot_20261214_164028_One_UI_Home_056d0dc7.jpg',
+  roblox: '/assets/aistudio/Screenshot_20261214_163936_One_UI_Home_684b2215.jpg',
+};
+
+export const GAME_AVATAR_CLASS: Record<GameId, string> = {
+  freefire: 'w-full h-full object-cover object-center scale-[1.15]',
+  mlbb: 'w-full h-full object-cover object-center scale-[1.16]',
+  roblox: 'w-full h-full object-cover object-center scale-[1.2]',
 };
 
 export const GAMES: Record<GameId, GameConfig> = {
