@@ -104,6 +104,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const totalUsd = Number(parsedBody.totalUsd);
   const khrRate = Number(parsedBody.khrRate) || 4100;
   const isTest = parsedBody.isTest === true;
+  const rawStage = sanitizeString(parsedBody.stage, 16);
+  const stage: 'created' | 'confirmed' = rawStage === 'created' ? 'created' : 'confirmed';
 
   if (!/^NZ-[a-zA-Z0-9_-]{3,28}$/.test(orderCode)) {
     res.status(400).json({ ok: false, error: 'Invalid order code' });
@@ -127,11 +129,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   }
 
   if (!isTest) {
-    if (recentOrders.has(orderCode)) {
+    const dedupKey = `${orderCode}:${stage}`;
+    if (recentOrders.has(dedupKey)) {
       res.status(200).json({ ok: true, duplicate: true });
       return;
     }
-    recentOrders.add(orderCode);
+    recentOrders.add(dedupKey);
     if (recentOrders.size > 500) {
       const oldest = recentOrders.values().next().value;
       if (oldest) recentOrders.delete(oldest);
@@ -142,7 +145,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const khrAmount = Math.round((totalUsd * safeRate) / 100) * 100;
   const headerLine = isTest
     ? '🧪 <b>សាកល្បងការជូនដំណឹង NZ STORE</b>'
-    : '🔔 <b>ការបញ្ជាទិញថ្មី NZ STORE!</b>';
+    : stage === 'created'
+      ? '🛒 <b>មានភ្ញៀវបើក QR ទូទាត់ថ្មី NZ STORE!</b>'
+      : '✅ <b>ភ្ញៀវចុចបញ្ជាក់ថាបានបង់ប្រាក់ហើយ! NZ STORE</b>';
+
+  const footerNote = isTest
+    ? ''
+    : stage === 'created'
+      ? '⏳ <i>សូមពិនិត្យលុយចូល ABA — បើលុយចូលត្រឹមត្រូវ អាចបញ្ចូលពេជ្រជូនភ្ញៀវភ្លាម!</i>'
+      : '💎 <i>ភ្ញៀវបានចុចបញ្ជាក់លើវេបសាយរួចរាល់!</i>';
 
   const lines = [
     headerLine,
@@ -153,6 +164,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     `👤 <b>គណនី៖</b> <code>${escapeHtml(accountInfo)}</code>`,
     `💵 <b>ទឹកប្រាក់៖</b> <b>$${totalUsd.toFixed(2)}</b> (${khrAmount.toLocaleString('en-US')} ៛)`,
     `🏦 <b>ធនាគារ៖</b> ${escapeHtml(paymentMethod.toUpperCase())}`,
+    footerNote ? '' : '',
+    footerNote,
   ].filter(Boolean);
 
   try {

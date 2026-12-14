@@ -583,25 +583,30 @@ export default function App() {
     });
   };
 
-  const handleOrderCreated = (order: OrderRecord) => {
-    if (order.type === 'shop') {
-      setCart([]);
-    }
-    if (order.customerUid === 'guest') {
-      setGuestOrders((prev) => {
-        const next = [order, ...prev.filter((item) => item.id !== order.id)].slice(0, 25);
-        try {
-          localStorage.setItem('nz_guest_orders_v1', JSON.stringify(next));
-        } catch {
-          // ignore storage quota errors
-        }
-        return next;
-      });
-    }
-    pushToast(
-      lang === 'km' ? `ផ្ញើការបញ្ជាទិញជោគជ័យ (${order.id})` : `Order submitted (${order.id})`
-    );
-  };
+  const handleOrderCreated = useCallback(
+    (order: OrderRecord, silent: boolean = false) => {
+      if (!silent && order.type === 'shop') {
+        setCart([]);
+      }
+      if (order.customerUid === 'guest') {
+        setGuestOrders((prev) => {
+          const next = [order, ...prev.filter((item) => item.id !== order.id)].slice(0, 25);
+          try {
+            localStorage.setItem('nz_guest_orders_v1', JSON.stringify(next));
+          } catch {
+            // ignore storage quota errors
+          }
+          return next;
+        });
+      }
+      if (!silent) {
+        pushToast(
+          lang === 'km' ? `ផ្ញើការបញ្ជាទិញជោគជ័យ (${order.id})` : `Order submitted (${order.id})`
+        );
+      }
+    },
+    [lang, pushToast]
+  );
 
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -729,15 +734,15 @@ export default function App() {
                 <p className="text-[11px] sm:text-xs font-semibold text-[#22d3ee] tracking-wide">
                   {activeTab === 'shop'
                     ? lang === 'km'
-                      ? `${storeConfig.storeName} · ទំនិញអនឡាញ និងឧបករណ៍ហ្គេម`
-                      : `${storeConfig.storeName} · Online Gear & Digital Cards`
+                      ? `${storeConfig.storeName} · មិនទាន់មានស្តុក`
+                      : `${storeConfig.storeName} · Currently Out of Stock`
                     : `${storeConfig.storeName} · ${currentGame.deliveryTime[lang]}`}
                 </p>
                 <h1 className="text-base sm:text-xl font-extrabold text-white leading-[1.35]">
                   {activeTab === 'shop'
                     ? lang === 'km'
-                      ? 'ទំនិញអនឡាញ និងឧបករណ៍លេងហ្គេមគុណភាពខ្ពស់'
-                      : 'Gaming Gear & Digital Gift Cards Delivered Fast'
+                      ? 'ទំនិញអនឡាញមិនទាន់មានស្តុក'
+                      : 'Online Shop Currently Out of Stock'
                     : lang === 'km'
                       ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
                       : `Instant ${currentGame.currencyName.en} Top-Up`}
@@ -779,7 +784,7 @@ export default function App() {
                 {
                   id: 'shop' as ActiveTab,
                   title: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop',
-                  sub: lang === 'km' ? 'ឧបករណ៍ហ្គេម & កាត' : 'Gear & Gift Cards',
+                  sub: lang === 'km' ? 'មិនទាន់មានស្តុក' : 'Out of Stock',
                   avatar: null,
                   avatarClass: '',
                 },
@@ -840,6 +845,7 @@ export default function App() {
               onUpdateQty={handleUpdateQty}
               onRemoveItem={handleRemoveItem}
               onCheckoutCart={handleCheckoutCart}
+              onGoTopup={() => handleSelectTab('freefire')}
             />
           ) : (
             <div className="grid lg:grid-cols-12 gap-6 items-start">

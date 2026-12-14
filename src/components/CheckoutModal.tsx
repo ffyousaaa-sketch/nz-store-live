@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Copy, Download, Send, Sparkles, X } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db } from '../firebase';
 import {
   formatKhr,
   formatUsd,
@@ -38,7 +38,7 @@ interface CheckoutModalProps {
   user: User | null;
   onSignIn: () => Promise<void>;
   onClose: () => void;
-  onOrderCreated: (order: OrderRecord) => void;
+  onOrderCreated: (order: OrderRecord, silent?: boolean) => void;
   onToast: (message: string) => void;
 }
 
@@ -123,17 +123,130 @@ export function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [savingQrCard, setSavingQrCard] = useState(false);
 
+  // Track which checkout orderId has already been auto-saved to Firestore / alerted to Telegram
+  const savedOrderRef = useRef<string | null>(null);
+  const alertedCreatedRef = useRef<string | null>(null);
+  const savePromiseRef = useRef<Promise<OrderRecord | null> | null>(null);
+
   // Dynamic auto-amount KHQR state
   const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState<string | null>(null);
   const [dynamicAmountText, setDynamicAmountText] = useState<string | null>(null);
 
+  const buildOrderRecord = useCallback(
+    (item: PendingCheckout): OrderRecord => {
+      const docId = item.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+      const isSignedInVerified = Boolean(user && user.emailVerified);
+      const customerUid = isSignedInVerified && user ? user.uid : 'guest';
+      const customerEmail = isSignedInVerified && user ? (user.email || '').slice(0, 160) : '';
+      return {
+        id: docId,
+        orderCode: docId,
+        customerUid,
+        customerEmail,
+        customerContact: item.customerContact,
+        createdAt: new Date().toLocaleString(lang === 'km' ? 'km-KH' : 'en-US', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+        type: item.type,
+        title: item.title,
+        subtitle: item.subtitle,
+        accountInfo: item.accountInfo,
+        paymentMethod: item.paymentMethod,
+        totalUsd: item.totalUsd,
+        status: 'pending',
+        hasSlip: false,
+        adminNote: '',
+      };
+    },
+    [lang, user]
+  );
+
+  const sendTelegramAlert = useCallback(
+    (order: OrderRecord, stage: 'created' | 'confirmed') => {
+      void fetch('/api/notify-telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderCode: order.id,
+          orderType: order.type,
+          title: order.title,
+          subtitle: order.subtitle,
+          accountInfo: order.accountInfo,
+          paymentMethod: order.paymentMethod,
+          totalUsd: order.totalUsd,
+          khrRate: ownerQr.khrRate,
+          stage,
+        }),
+      }).catch(() => {
+        // Never disrupt customer checkout if Telegram alert is offline
+      });
+    },
+    [ownerQr.khrRate]
+  );
+
+  const persistOrderOnce = useCallback(
+    async (item: PendingCheckout, silent: boolean): Promise<OrderRecord | null> => {
+      const order = buildOrderRecord(item);
+      if (savedOrderRef.current === order.id) {
+        return order;
+      }
+      if (savePromiseRef.current) {
+        return savePromiseRef.current;
+      }
+
+      const task = (async () => {
+        try {
+          await setDoc(doc(db, 'orders', order.id), {
+            orderCode: order.id.slice(0, 32),
+            customerUid: order.customerUid || 'guest',
+            customerEmail: order.customerEmail || '',
+            customerContact: (order.customerContact || '').slice(0, 80),
+            orderType: order.type,
+            title: order.title.slice(0, 120),
+            subtitle: order.subtitle.slice(0, 120),
+            accountInfo: order.accountInfo.slice(0, 160),
+            paymentMethod: order.paymentMethod,
+            totalUsd: Math.round(order.totalUsd * 100) / 100,
+            status: 'pending',
+            hasSlip: false,
+            adminNote: '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          savedOrderRef.current = order.id;
+          onOrderCreated(order, silent);
+          return order;
+        } catch (err) {
+          console.error('Order save failed:', err);
+          return null;
+        } finally {
+          savePromiseRef.current = null;
+        }
+      })();
+
+      savePromiseRef.current = task;
+      return task;
+    },
+    [buildOrderRecord, onOrderCreated]
+  );
+
+  // Immediately record the order + alert Telegram as soon as KHQR Checkout opens
+  // so even if the buyer pays in ABA and forgets to tap the confirm button, the owner still receives the order!
   useEffect(() => {
-    if (checkout) {
-      setConfirmedOrder(null);
-      setCopiedField(null);
-      setSubmitting(false);
+    if (!checkout) return;
+    setConfirmedOrder(null);
+    setCopiedField(null);
+    setSubmitting(false);
+
+    const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (alertedCreatedRef.current !== docId) {
+      alertedCreatedRef.current = docId;
+      const previewOrder = buildOrderRecord(checkout);
+      sendTelegramAlert(previewOrder, 'created');
+      void persistOrderOnce(checkout, true);
     }
-  }, [checkout]);
+  }, [checkout, buildOrderRecord, persistOrderOnce, sendTelegramAlert]);
 
   // Build real EMVCo Dynamic KHQR (auto-filling exact order amount in ABA/ACLEDA/Wing/Bakong)
   useEffect(() => {
@@ -249,74 +362,19 @@ export function CheckoutModal({
 
   const handleConfirm = async () => {
     setSubmitting(true);
-    const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
-    const path = `orders/${docId}`;
-    const isSignedInVerified = Boolean(user && user.emailVerified);
-    const customerUid = isSignedInVerified && user ? user.uid : 'guest';
-    const customerEmail = isSignedInVerified && user ? (user.email || '').slice(0, 160) : '';
-
     try {
-      await setDoc(doc(db, 'orders', docId), {
-        orderCode: docId.slice(0, 32),
-        customerUid,
-        customerEmail,
-        customerContact: checkout.customerContact.slice(0, 80),
-        orderType: checkout.type,
-        title: checkout.title.slice(0, 120),
-        subtitle: checkout.subtitle.slice(0, 120),
-        accountInfo: checkout.accountInfo.slice(0, 160),
-        paymentMethod: checkout.paymentMethod,
-        totalUsd: Math.round(checkout.totalUsd * 100) / 100,
-        status: 'pending',
-        hasSlip: false,
-        adminNote: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const saved = await persistOrderOnce(checkout, false);
+      const finalOrder = saved || buildOrderRecord(checkout);
 
-      const order: OrderRecord = {
-        id: docId,
-        orderCode: docId,
-        customerUid,
-        customerEmail,
-        customerContact: checkout.customerContact,
-        createdAt: new Date().toLocaleString(lang === 'km' ? 'km-KH' : 'en-US', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }),
-        type: checkout.type,
-        title: checkout.title,
-        subtitle: checkout.subtitle,
-        accountInfo: checkout.accountInfo,
-        paymentMethod: checkout.paymentMethod,
-        totalUsd: checkout.totalUsd,
-        status: 'pending',
-        hasSlip: false,
-        adminNote: '',
-      };
-
-      setConfirmedOrder(order);
-      onOrderCreated(order);
-
-      // Fire-and-forget server-side Telegram order alert (configured via Vercel env vars)
-      void fetch('/api/notify-telegram', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderCode: order.id,
-          orderType: order.type,
-          title: order.title,
-          subtitle: order.subtitle,
-          accountInfo: order.accountInfo,
-          paymentMethod: order.paymentMethod,
-          totalUsd: order.totalUsd,
-          khrRate: ownerQr.khrRate,
-        }),
-      }).catch(() => {
-        // Never disrupt customer receipt if Telegram alert is not configured or offline
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, path);
+      setConfirmedOrder(finalOrder);
+      onOrderCreated(finalOrder, false);
+      sendTelegramAlert(finalOrder, 'confirmed');
+    } catch {
+      onToast(
+        lang === 'km'
+          ? 'មានបញ្ហាអ៊ីនធឺណិត — សូមផ្ញើវិក្កយបត្រទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
+          : 'Network error — please send your receipt directly on Telegram.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -559,20 +617,27 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleConfirm}
-              className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {submitting
-                ? lang === 'km'
-                  ? 'កំពុងផ្ញើការបញ្ជាទិញ...'
-                  : 'Submitting Order...'
-                : lang === 'km'
-                  ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — ផ្ញើការបញ្ជាទិញ'
-                  : 'I Have Paid — Submit Order'}
-            </button>
+            <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 bg-[#120e22]/95 backdrop-blur-md border-t border-white/10 space-y-2">
+              <p className="text-[11px] text-amber-300 text-center font-medium">
+                {lang === 'km'
+                  ? 'បន្ទាប់ពីស្កេនបង់ប្រាក់ក្នុង ABA រួច សូមចុចប៊ូតុងខាងក្រោមដើម្បីបញ្ជាក់!'
+                  : 'After scanning and paying in ABA, tap the button below to confirm!'}
+              </p>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirm}
+                className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#ff1e8a]/25"
+              >
+                {submitting
+                  ? lang === 'km'
+                    ? 'កំពុងបញ្ជាក់ការទូទាត់...'
+                    : 'Confirming Payment...'
+                  : lang === 'km'
+                    ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — បញ្ជាក់ការទូទាត់'
+                    : 'I Have Paid — Confirm Payment'}
+              </button>
+            </div>
           </div>
         )}
       </div>

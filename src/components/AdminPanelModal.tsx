@@ -140,7 +140,7 @@ export function AdminPanelModal({
 
   // Live orders listener (strictly gated on open && isAdmin)
   useEffect(() => {
-    if (!open || !isAdmin || tab !== 'orders') return;
+    if (!open || !isAdmin) return;
     setOrdersLoading(true);
     const path = 'orders';
     const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(50));
@@ -180,7 +180,7 @@ export function AdminPanelModal({
       }
     );
     return unsubscribe;
-  }, [open, isAdmin, tab, lang]);
+  }, [open, isAdmin, lang]);
 
   useEffect(() => {
     if (!open) return;
@@ -624,7 +624,10 @@ export function AdminPanelModal({
               { id: 'prices' as AdminTab, label: lang === 'km' ? 'កែតម្លៃពេជ្រ' : 'Diamond Prices', Icon: Gem },
               {
                 id: 'orders' as AdminTab,
-                label: lang === 'km' ? 'ការបញ្ជាទិញភ្ញៀវ' : 'Customer Orders',
+                label:
+                  lang === 'km'
+                    ? `ការបញ្ជាទិញភ្ញៀវ (${adminOrders.length})`
+                    : `Customer Orders (${adminOrders.length})`,
                 Icon: Package,
               },
               {
