@@ -709,7 +709,7 @@ export default function App() {
 
           {/* Featured Storefront Banner */}
           <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#0b0817] shadow-xl">
-            <div className="relative w-full aspect-[16/9] sm:aspect-auto sm:h-[330px] lg:h-[370px] overflow-hidden bg-[#0e1b3a]">
+            <div className="relative w-full aspect-[16/9] sm:aspect-auto sm:h-[330px] lg:h-[370px] overflow-hidden bg-[#241028]">
               {/* Seamless pastel-blue ambient backdrop for ultra-wide desktop screens */}
               <img
                 src={currentGame.banner}
@@ -729,7 +729,7 @@ export default function App() {
             </div>
 
             {/* Sleek high-contrast storefront caption bar below the artwork */}
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#100c1f]/95 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#100c1f]/95 border-t border-white/10 space-y-2.5">
               <div className="space-y-0.5">
                 <p className="text-[11px] sm:text-xs font-semibold text-[#22d3ee] tracking-wide">
                   {activeTab === 'shop'
@@ -748,10 +748,10 @@ export default function App() {
                       : `Instant ${currentGame.currencyName.en} Top-Up`}
                 </h1>
               </div>
-              <p className="text-xs text-slate-400 leading-[1.6] max-w-sm hidden md:block text-right">
+              <p className="text-xs sm:text-sm text-cyan-100/90 leading-[1.75] bg-[#22d3ee]/10 border border-[#22d3ee]/25 rounded-xl px-3.5 py-2.5">
                 {lang === 'km'
-                  ? 'មិនបាច់ប្រើលេខសម្ងាត់ · ជ្រើសរើសកញ្ចប់ បញ្ចូល ID ហើយស្កេន KHQR ដើម្បីទទួលពេជ្រភ្លាមៗ'
-                  : 'No password needed · Pick a package, enter your ID, and scan KHQR for instant delivery'}
+                  ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
+                  : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button — it will auto-fill your order to Admin, just tap Send and our team will top up immediately ✅'}
               </p>
             </div>
           </div>

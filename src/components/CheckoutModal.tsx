@@ -484,19 +484,26 @@ export function CheckoutModal({
 
             <div className="space-y-2.5">
               {buildTelegramHref(confirmedOrder) && (
-                <a
-                  href={buildTelegramHref(confirmedOrder) || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
-                >
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                  <span>
+                <>
+                  <p className="text-xs text-cyan-100/95 leading-[1.7] bg-[#22d3ee]/10 border border-[#22d3ee]/25 rounded-xl px-3.5 py-2.5 text-center">
                     {lang === 'km'
-                      ? `ផ្ញើវិក្កយបត្រទៅ Telegram (${ownerQr.telegram})`
-                      : `Send Receipt on Telegram (${ownerQr.telegram})`}
-                  </span>
-                </a>
+                      ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
+                      : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button below — it auto-fills to Admin, just hit Send for instant top-up ✅'}
+                  </p>
+                  <a
+                    href={buildTelegramHref(confirmedOrder) || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `ផ្ញើវិក្កយបត្រទៅ Telegram (${ownerQr.telegram})`
+                        : `Send Receipt on Telegram (${ownerQr.telegram})`}
+                    </span>
+                  </a>
+                </>
               )}
               <button
                 type="button"

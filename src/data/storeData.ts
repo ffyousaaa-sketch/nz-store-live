@@ -78,7 +78,7 @@ export interface OrderRecord {
 
 export const KHR_RATE = 4100;
 
-const STORE_HERO_BANNER = '/assets/aistudio/file_00000000df048211a114ea2e79e13841_a86bd6d8.png';
+const STORE_HERO_BANNER = '/assets/aistudio/IMG_20261214_194313_751_207c0e3d.jpg';
 
 export const GAME_BANNERS: Record<GameId, string> = {
   freefire: STORE_HERO_BANNER,
