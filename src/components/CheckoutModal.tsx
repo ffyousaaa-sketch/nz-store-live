@@ -297,6 +297,24 @@ export function CheckoutModal({
 
       setConfirmedOrder(order);
       onOrderCreated(order);
+
+      // Fire-and-forget server-side Telegram order alert (configured via Vercel env vars)
+      void fetch('/api/notify-telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderCode: order.id,
+          orderType: order.type,
+          title: order.title,
+          subtitle: order.subtitle,
+          accountInfo: order.accountInfo,
+          paymentMethod: order.paymentMethod,
+          totalUsd: order.totalUsd,
+          khrRate: ownerQr.khrRate,
+        }),
+      }).catch(() => {
+        // Never disrupt customer receipt if Telegram alert is not configured or offline
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
     } finally {

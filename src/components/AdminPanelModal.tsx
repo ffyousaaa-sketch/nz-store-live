@@ -7,6 +7,7 @@ import {
   Plus,
   QrCode,
   Save,
+  Send,
   ShieldCheck,
   ShoppingBag,
   Trash2,
@@ -94,6 +95,7 @@ export function AdminPanelModal({
   // Store & QR config draft
   const [cfgDraft, setCfgDraft] = useState<OwnerQrConfig>(storeConfig);
   const [savingCfg, setSavingCfg] = useState(false);
+  const [testingTelegram, setTestingTelegram] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
 
   // Shop product price drafts
@@ -473,6 +475,58 @@ export function AdminPanelModal({
       handleFirestoreError(err, OperationType.WRITE, 'storeConfig/public');
     } finally {
       setSavingCfg(false);
+    }
+  };
+
+  const handleTestTelegram = async () => {
+    setTestingTelegram(true);
+    try {
+      const res = await fetch('/api/notify-telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderCode: 'NZ-TEST-0001',
+          orderType: 'topup',
+          title: 'Free Fire · 100 Diamonds (Test)',
+          subtitle: 'NZ STORE Bot Check',
+          accountInfo: '123456789',
+          paymentMethod: 'aba',
+          totalUsd: 1.0,
+          khrRate: cfgDraft.khrRate || 4100,
+          isTest: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        configured?: boolean;
+      };
+      if (data.ok) {
+        onToast(
+          lang === 'km'
+            ? 'បានផ្ញើសារសាកល្បងទៅ Telegram ជោគជ័យ! សូមឆែក Telegram អ្នក។'
+            : 'Test alert sent! Check your Telegram.'
+        );
+      } else if (data.configured === false) {
+        onToast(
+          lang === 'km'
+            ? 'មិនទាន់បានដាក់ TELEGRAM_BOT_TOKEN និង TELEGRAM_CHAT_ID ក្នុង Vercel ទេ។'
+            : 'Please set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel first.'
+        );
+      } else {
+        onToast(
+          lang === 'km'
+            ? 'ផ្ញើមិនជោគជ័យ — សូមពិនិត្យ Token, Chat ID និងចុច Start លើ Bot។'
+            : 'Failed to send — check your Bot Token, Chat ID, and tap Start on your Bot.'
+        );
+      }
+    } catch {
+      onToast(
+        lang === 'km'
+          ? 'មុខងារ Telegram ដំណើរការលើ Vercel (សូម Push ទៅ GitHub រួចសាកល្បងលើវេបសាយពិត)។'
+          : 'Telegram alerts run on Vercel (push to GitHub and test on your live URL).'
+      );
+    } finally {
+      setTestingTelegram(false);
     }
   };
 
@@ -1044,7 +1098,24 @@ export function AdminPanelModal({
                   </div>
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={testingTelegram}
+                    onClick={handleTestTelegram}
+                    className="inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-xl text-xs font-bold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {testingTelegram
+                        ? lang === 'km'
+                          ? 'កំពុងផ្ញើសាកល្បង...'
+                          : 'Sending Test...'
+                        : lang === 'km'
+                          ? 'សាកល្បងសារ Telegram'
+                          : 'Test Telegram Alert'}
+                    </span>
+                  </button>
                   <button
                     type="submit"
                     disabled={savingCfg}
