@@ -55,6 +55,7 @@ export interface OwnerQrConfig {
   phone: string;
   khrRate: number;
   qrImageDataUrl: string | null;
+  khqrPayload?: string;
 }
 
 export interface OrderRecord {
@@ -317,6 +318,7 @@ export const DEFAULT_OWNER_QR: OwnerQrConfig = {
   phone: '096 753 4755',
   khrRate: 4100,
   qrImageDataUrl: null,
+  khqrPayload: '',
 };
 
 export function formatUsd(amount: number): string {

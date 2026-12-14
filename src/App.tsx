@@ -84,6 +84,18 @@ export default function App() {
     useState<Record<GameId, DiamondPackage[]>>(DEFAULT_PACKAGES_BY_GAME);
   const [shopProducts, setShopProducts] = useState<ShopProduct[]>(ONLINE_PRODUCTS);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [guestOrders, setGuestOrders] = useState<OrderRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('nz_guest_orders_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.slice(0, 25);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
 
   // Top-up form state
   const [playerId, setPlayerId] = useState('');
@@ -129,6 +141,7 @@ export default function App() {
           phone: resolvedPhone,
           khrRate: Number(d.khrRate) || 4100,
           qrImageDataUrl: d.qrImageUrl ? String(d.qrImageUrl) : null,
+          khqrPayload: d.khqrPayload ? String(d.khqrPayload) : '',
         });
       }
     } catch (err) {
@@ -510,6 +523,17 @@ export default function App() {
   const handleOrderCreated = (order: OrderRecord) => {
     if (order.type === 'shop') {
       setCart([]);
+    }
+    if (order.customerUid === 'guest') {
+      setGuestOrders((prev) => {
+        const next = [order, ...prev.filter((item) => item.id !== order.id)].slice(0, 25);
+        try {
+          localStorage.setItem('nz_guest_orders_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
     }
     pushToast(
       lang === 'km' ? `ផ្ញើការបញ្ជាទិញជោគជ័យ (${order.id})` : `Order submitted (${order.id})`
@@ -1199,7 +1223,7 @@ export default function App() {
         open={historyOpen}
         lang={lang}
         user={user}
-        orders={orders}
+        orders={user ? orders : guestOrders}
         khrRate={storeConfig.khrRate}
         onSignIn={handleGoogleSignIn}
         onClose={() => setHistoryOpen(false)}

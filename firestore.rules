@@ -43,7 +43,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'storeName', 'bankName', 'accountName', 'accountNumber',
-        'telegram', 'phone', 'khrRate', 'qrImageUrl', 'updatedAt'
+        'telegram', 'phone', 'khrRate', 'qrImageUrl', 'khqrPayload', 'updatedAt'
       ]) &&
       data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 60 &&
       data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80 &&
@@ -53,6 +53,7 @@ service cloud.firestore {
       data.phone is string && data.phone.size() <= 30 &&
       data.khrRate is number && data.khrRate >= 1000 && data.khrRate <= 10000 &&
       data.qrImageUrl is string && data.qrImageUrl.size() <= 120000 &&
+      (!('khqrPayload' in data) || (data.khqrPayload is string && data.khqrPayload.size() <= 512)) &&
       data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
@@ -149,7 +150,7 @@ service cloud.firestore {
       allow update: if isVerifiedUser() && isValidId(configId) && isValidStoreConfig(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'storeName', 'bankName', 'accountName', 'accountNumber',
-          'telegram', 'phone', 'khrRate', 'qrImageUrl', 'updatedAt'
+          'telegram', 'phone', 'khrRate', 'qrImageUrl', 'khqrPayload', 'updatedAt'
         ]) && isAdmin();
       allow delete: if false;
     }
@@ -182,7 +183,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
     }
 
-    // 4. Customer Orders (PII Isolated: Owner or Admin Only)
+    // 4. Customer Orders (Write-only dropbox for guests + full owner/admin isolation)
     match /orders/{orderId} {
       allow get: if isVerifiedUser() && isValidId(orderId) && (
         existing().customerUid == request.auth.uid || isAdmin()
@@ -190,14 +191,23 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && (
         existing().customerUid == request.auth.uid || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
-        isValidId(orderId) &&
+      allow create: if isValidId(orderId) &&
         isValidOrder(incoming()) &&
-        incoming().customerUid == request.auth.uid &&
-        incoming().customerEmail == request.auth.token.email &&
         incoming().status == 'pending' &&
         incoming().adminNote == '' &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time &&
+        (
+          (
+            isVerifiedUser() &&
+            incoming().customerUid == request.auth.uid &&
+            incoming().customerEmail == request.auth.token.email
+          ) ||
+          (
+            !isSignedIn() &&
+            incoming().customerUid == 'guest' &&
+            incoming().customerEmail == ''
+          )
+        );
       allow update: if isVerifiedUser() &&
         isValidId(orderId) &&
         isValidOrder(incoming()) &&
@@ -213,7 +223,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
             isAdmin()
           ) ||
-          // Tier 2: Customer can cancel ONLY while still pending (terminal state locked)
+          // Tier 2: Authenticated customer can cancel ONLY while still pending (terminal state locked)
           (
             existing().customerUid == request.auth.uid &&
             existing().status == 'pending' &&

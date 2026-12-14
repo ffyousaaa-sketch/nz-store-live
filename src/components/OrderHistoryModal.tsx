@@ -101,12 +101,12 @@ export function OrderHistoryModal({
           </button>
         </div>
 
-        {!user ? (
+        {!user && orders.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
             <p className="text-sm text-slate-300 leading-[1.7]">
               {lang === 'km'
-                ? 'សូមចូលគណនី Google ដើម្បីមើលប្រវត្តិការបញ្ជាទិញ និងស្ថានភាពបញ្ចូលពេជ្រផ្ទាល់របស់អ្នក។'
-                : 'Sign in with Google to view your live order status and past receipts.'}
+                ? 'មិនទាន់មានប្រវត្តិការបញ្ជាទិញលើឧបករណ៍នេះទេ។ អ្នកអាចបញ្ជាទិញភ្លាមៗ ឬចូលគណនី Google ដើម្បីតាមដានលើគ្រប់ឧបករណ៍។'
+                : 'No orders on this device yet. Place an order anytime or sign in with Google for cross-device tracking.'}
             </p>
             <button
               type="button"
@@ -119,6 +119,22 @@ export function OrderHistoryModal({
           </div>
         ) : (
           <>
+            {!user && (
+              <div className="px-6 py-3 bg-[#16112b] border-b border-white/10 flex items-center justify-between gap-3">
+                <p className="text-xs text-slate-300">
+                  {lang === 'km'
+                    ? 'បង្ហាញការបញ្ជាទិញលើឧបករណ៍នេះ'
+                    : 'Showing orders placed on this device'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="text-xs font-semibold text-[#22d3ee] hover:underline shrink-0 cursor-pointer"
+                >
+                  {lang === 'km' ? 'ចូល Google' : 'Sign in'}
+                </button>
+              </div>
+            )}
             <div className="px-6 py-4 border-b border-white/10">
               <div className="relative">
                 <Search
@@ -183,7 +199,7 @@ export function OrderHistoryModal({
                           <span className="font-mono-num font-bold text-white">
                             {formatUsd(order.totalUsd)} · {formatKhr(order.totalUsd, khrRate)}
                           </span>
-                          {order.status === 'pending' && (
+                          {user && order.status === 'pending' && order.customerUid === user.uid && (
                             <button
                               type="button"
                               disabled={cancellingId === order.id}

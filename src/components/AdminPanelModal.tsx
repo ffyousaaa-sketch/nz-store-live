@@ -46,6 +46,7 @@ import {
   OwnerQrConfig,
   ShopProduct,
 } from '../data/storeData';
+import { decodeKhqrFromImageSrc, isValidKhqrPayload } from '../utils/khqr';
 
 interface AdminPanelModalProps {
   open: boolean;
@@ -395,14 +396,34 @@ export function AdminPanelModal({
       return;
     }
     try {
+      const objectUrl = URL.createObjectURL(file);
+      let decodedKhqr: string | null = null;
+      try {
+        decodedKhqr = await decodeKhqrFromImageSrc(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+
       const compressed = await compressQrImageToDataUrl(file);
-      setCfgDraft((prev) => ({ ...prev, qrImageDataUrl: compressed }));
+      setCfgDraft((prev) => ({
+        ...prev,
+        qrImageDataUrl: compressed,
+        khqrPayload: decodedKhqr || prev.khqrPayload || '',
+      }));
       setQrError(null);
-      onToast(
-        lang === 'km'
-          ? 'បានផ្ទុករូប QR រួចរាល់ — សូមចុច «រក្សាទុក»'
-          : 'QR ready — click Save to publish for all customers'
-      );
+      if (decodedKhqr) {
+        onToast(
+          lang === 'km'
+            ? 'រកឃើញ KHQR លោតទឹកប្រាក់អូតូ! សូមចុច «រក្សាទុក»'
+            : 'Auto-Amount KHQR detected! Click Save to publish'
+        );
+      } else {
+        onToast(
+          lang === 'km'
+            ? 'បានផ្ទុករូប QR រួចរាល់ — ដើម្បីលោតទឹកប្រាក់អូតូ សូមផ្ទុករូប QR ស្អាតផ្ទាល់ពី ABA'
+            : 'QR uploaded — upload a clean QR saved directly from ABA for Auto-Amount'
+        );
+      }
     } catch {
       setQrError(
         lang === 'km'
@@ -415,6 +436,7 @@ export function AdminPanelModal({
   const handleSaveStoreConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     const rate = Math.min(10000, Math.max(1000, Number(cfgDraft.khrRate) || 4100));
+    const rawKhqr = (cfgDraft.khqrPayload || '').trim().slice(0, 512);
     const cleaned: OwnerQrConfig = {
       storeName: (cfgDraft.storeName.trim() || DEFAULT_OWNER_QR.storeName).slice(0, 60),
       bankName: (cfgDraft.bankName.trim() || DEFAULT_OWNER_QR.bankName).slice(0, 80),
@@ -424,6 +446,7 @@ export function AdminPanelModal({
       phone: cfgDraft.phone.trim().slice(0, 30),
       khrRate: rate,
       qrImageDataUrl: cfgDraft.qrImageDataUrl ? cfgDraft.qrImageDataUrl.slice(0, 120000) : null,
+      khqrPayload: rawKhqr,
     };
 
     setSavingCfg(true);
@@ -437,6 +460,7 @@ export function AdminPanelModal({
         phone: cleaned.phone,
         khrRate: cleaned.khrRate,
         qrImageUrl: cleaned.qrImageDataUrl || '',
+        khqrPayload: cleaned.khqrPayload || '',
         updatedAt: serverTimestamp(),
       });
       onStoreConfigSaved(cleaned);
@@ -799,7 +823,7 @@ export function AdminPanelModal({
                               ID: {order.accountInfo}
                             </p>
                             <p className="text-xs text-slate-400 mt-0.5">
-                              {order.customerEmail}
+                              {order.customerEmail || (lang === 'km' ? 'ភ្ញៀវទិញផ្ទាល់' : 'Guest Buyer')}
                               {order.customerContact ? ` · ${order.customerContact}` : ''}
                             </p>
                           </div>
@@ -908,13 +932,28 @@ export function AdminPanelModal({
                       {cfgDraft.qrImageDataUrl && (
                         <button
                           type="button"
-                          onClick={() => setCfgDraft((p) => ({ ...p, qrImageDataUrl: null }))}
+                          onClick={() =>
+                            setCfgDraft((p) => ({ ...p, qrImageDataUrl: null, khqrPayload: '' }))
+                          }
                           className="min-h-10 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 bg-white/5 hover:bg-white/10 cursor-pointer"
                         >
                           {lang === 'km' ? 'ដករូបចេញ' : 'Remove'}
                         </button>
                       )}
                     </div>
+                    {isValidKhqrPayload(cfgDraft.khqrPayload || '') ? (
+                      <p className="text-xs font-semibold text-emerald-400">
+                        {lang === 'km'
+                          ? '✓ KHQR លោតទឹកប្រាក់អូតូ ដំណើរការ — ពេលភ្ញៀវស្កេន នឹងលោតតម្លៃពិតដោយស្វ័យប្រវត្តិ'
+                          : '✓ Auto-Amount KHQR active — scans automatically with exact order price'}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-amber-300/90 leading-[1.6]">
+                        {lang === 'km'
+                          ? 'គន្លឹះ៖ ផ្ទុករូប KHQR ស្អាតដែល Save ផ្ទាល់ពីកម្មវិធី ABA / Bakong (គ្មាន Sticker បាំង) ដើម្បីឱ្យភ្ញៀវស្កេនលោតទឹកប្រាក់អូតូ។'
+                          : 'Tip: Upload a clean KHQR saved directly from ABA / Bakong (without stickers) to enable automatic order amounts.'}
+                      </p>
+                    )}
                     {qrError && <p className="text-xs text-rose-400">{qrError}</p>}
                   </div>
                 </div>

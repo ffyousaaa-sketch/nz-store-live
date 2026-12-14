@@ -1,5 +1,5 @@
 import { ChangeEvent, useEffect, useState } from 'react';
-import { Check, CheckCircle2, Copy, LogIn, Upload, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, Send, Sparkles, Upload, X } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -12,6 +12,13 @@ import {
   PAYMENT_METHODS,
   PaymentMethodId,
 } from '../data/storeData';
+import {
+  buildDownloadableKhqrCard,
+  buildDynamicKhqr,
+  decodeKhqrFromImageSrc,
+  generateKhqrDataUrl,
+  isValidKhqrPayload,
+} from '../utils/khqr';
 
 export interface PendingCheckout {
   orderId: string;
@@ -107,7 +114,6 @@ export function CheckoutModal({
   lang,
   ownerQr,
   user,
-  onSignIn,
   onClose,
   onOrderCreated,
   onToast,
@@ -116,6 +122,11 @@ export function CheckoutModal({
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [savingQrCard, setSavingQrCard] = useState(false);
+
+  // Dynamic auto-amount KHQR state
+  const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState<string | null>(null);
+  const [dynamicAmountText, setDynamicAmountText] = useState<string | null>(null);
 
   useEffect(() => {
     if (checkout) {
@@ -125,6 +136,62 @@ export function CheckoutModal({
       setSubmitting(false);
     }
   }, [checkout]);
+
+  // Build real EMVCo Dynamic KHQR (auto-filling exact order amount in ABA/ACLEDA/Wing/Bakong)
+  useEffect(() => {
+    if (!checkout) {
+      setDynamicQrDataUrl(null);
+      setDynamicAmountText(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const resolveDynamicQr = async () => {
+      try {
+        let basePayload = (ownerQr.khqrPayload || '').trim();
+        if (!isValidKhqrPayload(basePayload) && ownerQr.qrImageDataUrl) {
+          const decoded = await decodeKhqrFromImageSrc(ownerQr.qrImageDataUrl);
+          if (decoded) {
+            basePayload = decoded;
+          }
+        }
+
+        if (!isValidKhqrPayload(basePayload)) {
+          if (!cancelled) {
+            setDynamicQrDataUrl(null);
+            setDynamicAmountText(null);
+          }
+          return;
+        }
+
+        const built = buildDynamicKhqr(basePayload, checkout.totalUsd, ownerQr.khrRate);
+        if (!built) {
+          if (!cancelled) {
+            setDynamicQrDataUrl(null);
+            setDynamicAmountText(null);
+          }
+          return;
+        }
+
+        const qrUrl = await generateKhqrDataUrl(built.payload);
+        if (!cancelled) {
+          setDynamicQrDataUrl(qrUrl);
+          setDynamicAmountText(built.formattedAmount);
+        }
+      } catch {
+        if (!cancelled) {
+          setDynamicQrDataUrl(null);
+          setDynamicAmountText(null);
+        }
+      }
+    };
+
+    resolveDynamicQr();
+    return () => {
+      cancelled = true;
+    };
+  }, [checkout, ownerQr.khqrPayload, ownerQr.qrImageDataUrl, ownerQr.khrRate]);
 
   useEffect(() => {
     if (!checkout) return;
@@ -138,6 +205,8 @@ export function CheckoutModal({
   if (!checkout) return null;
 
   const methodObj = PAYMENT_METHODS.find((m) => m.id === checkout.paymentMethod);
+  const displayQrSrc = dynamicQrDataUrl || ownerQr.qrImageDataUrl;
+  const isDynamicActive = Boolean(dynamicQrDataUrl && dynamicAmountText);
 
   const handleCopy = async (value: string, fieldKey: string) => {
     try {
@@ -147,6 +216,36 @@ export function CheckoutModal({
       setTimeout(() => setCopiedField(null), 1800);
     } catch {
       onToast(value);
+    }
+  };
+
+  const handleDownloadQr = async () => {
+    if (!displayQrSrc) return;
+    setSavingQrCard(true);
+    try {
+      const cardUrl = await buildDownloadableKhqrCard({
+        qrImageSrc: displayQrSrc,
+        accountName: ownerQr.accountName,
+        bankName: methodObj?.name || ownerQr.bankName,
+        accountNumber: ownerQr.accountNumber,
+        amountText: dynamicAmountText || formatUsd(checkout.totalUsd),
+        orderId: checkout.orderId,
+      });
+      const link = document.createElement('a');
+      link.href = cardUrl;
+      link.download = `NZ-STORE-KHQR-${checkout.orderId}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      onToast(
+        lang === 'km'
+          ? 'បានទាញយករូប KHQR រួចរាល់ — អាចបើកស្កេនក្នុង ABA / ធនាគារបាន'
+          : 'KHQR saved — upload it inside your banking app to pay'
+      );
+    } catch {
+      onToast(lang === 'km' ? 'មិនអាចទាញយករូប QR បានទេ' : 'Could not download QR image');
+    } finally {
+      setSavingQrCard(false);
     }
   };
 
@@ -161,20 +260,18 @@ export function CheckoutModal({
   };
 
   const handleConfirm = async () => {
-    if (!user || !user.emailVerified) {
-      await onSignIn();
-      return;
-    }
-
     setSubmitting(true);
     const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     const path = `orders/${docId}`;
+    const isSignedInVerified = Boolean(user && user.emailVerified);
+    const customerUid = isSignedInVerified && user ? user.uid : 'guest';
+    const customerEmail = isSignedInVerified && user ? (user.email || '').slice(0, 160) : '';
 
     try {
       await setDoc(doc(db, 'orders', docId), {
         orderCode: docId.slice(0, 32),
-        customerUid: user.uid,
-        customerEmail: (user.email || '').slice(0, 160),
+        customerUid,
+        customerEmail,
         customerContact: checkout.customerContact.slice(0, 80),
         orderType: checkout.type,
         title: checkout.title.slice(0, 120),
@@ -192,8 +289,8 @@ export function CheckoutModal({
       const order: OrderRecord = {
         id: docId,
         orderCode: docId,
-        customerUid: user.uid,
-        customerEmail: user.email || '',
+        customerUid,
+        customerEmail,
         customerContact: checkout.customerContact,
         createdAt: new Date().toLocaleString(lang === 'km' ? 'km-KH' : 'en-US', {
           dateStyle: 'medium',
@@ -217,6 +314,18 @@ export function CheckoutModal({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const telegramHandle = ownerQr.telegram.trim().replace(/^@/, '');
+  const buildTelegramHref = (order: OrderRecord) => {
+    if (!telegramHandle) return null;
+    const msg = [
+      `Order: ${order.id}`,
+      `Item: ${order.title}`,
+      `Account: ${order.accountInfo}`,
+      `Amount: ${formatUsd(order.totalUsd)} (${formatKhr(order.totalUsd, ownerQr.khrRate)})`,
+    ].join('\n');
+    return `https://t.me/${encodeURIComponent(telegramHandle)}?text=${encodeURIComponent(msg)}`;
   };
 
   return (
@@ -267,8 +376,8 @@ export function CheckoutModal({
               <p className="text-sm text-slate-300 leading-[1.7] max-w-sm mx-auto">
                 {confirmedOrder.type === 'topup'
                   ? lang === 'km'
-                    ? 'ម្ចាស់ហាងកំពុងពិនិត្យការទូទាត់ និងបញ្ចូលពេជ្រចូលគណនីអ្នកក្នុង ១ – ៣ នាទី។ អ្នកអាចតាមដានស្ថានភាពក្នុង «ប្រវត្តិបញ្ជាទិញ»។'
-                    : 'The store owner is reviewing your payment and will top up your account in 1–3 minutes. Track live status in My Orders.'
+                    ? 'ម្ចាស់ហាងកំពុងពិនិត្យការទូទាត់ និងបញ្ចូលពេជ្រចូលគណនីអ្នកក្នុង ១ – ៣ នាទី។'
+                    : 'The store owner is reviewing your payment and will top up your account in 1–3 minutes.'
                   : lang === 'km'
                     ? 'យើងបានទទួលការបញ្ជាទិញទំនិញរបស់អ្នកហើយ ហើយនឹងទាក់ទងដើម្បីដឹកជញ្ជូនភ្លាមៗ។'
                     : 'We have received your order and will contact you shortly for delivery.'}
@@ -309,13 +418,30 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] cursor-pointer"
-            >
-              {lang === 'km' ? 'រួចរាល់ — ត្រឡប់ទៅហាងវិញ' : 'Done — Return to Store'}
-            </button>
+            <div className="space-y-2.5">
+              {buildTelegramHref(confirmedOrder) && (
+                <a
+                  href={buildTelegramHref(confirmedOrder) || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
+                >
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {lang === 'km'
+                      ? `ផ្ញើវិក្កយបត្រទៅ Telegram (${ownerQr.telegram})`
+                      : `Send Receipt on Telegram (${ownerQr.telegram})`}
+                  </span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] cursor-pointer"
+              >
+                {lang === 'km' ? 'រួចរាល់ — ត្រឡប់ទៅហាងវិញ' : 'Done — Return to Store'}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="p-6 space-y-5">
@@ -349,24 +475,58 @@ export function CheckoutModal({
                   {ownerQr.accountName}
                 </p>
                 <p className="text-2xl font-extrabold text-slate-950 font-mono-num mt-0.5">
-                  {formatUsd(checkout.totalUsd)}
+                  {dynamicAmountText || formatUsd(checkout.totalUsd)}
                 </p>
               </div>
               <div className="p-5 flex flex-col items-center justify-center">
-                {ownerQr.qrImageDataUrl ? (
+                {displayQrSrc ? (
                   <img
-                    src={ownerQr.qrImageDataUrl}
+                    src={displayQrSrc}
                     alt={`${ownerQr.storeName} KHQR Payment`}
-                    className="w-48 h-48 object-contain rounded-lg"
+                    className="w-52 h-52 object-contain rounded-lg"
                   />
                 ) : (
                   <DefaultKhqrSvg seed={`${ownerQr.accountNumber}-${checkout.orderId}`} />
                 )}
-                <p className="text-[11px] text-slate-500 mt-3 text-center">
+
+                {isDynamicActive && (
+                  <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `ស្កេនលោតទឹកប្រាក់អូតូ (${dynamicAmountText})`
+                        : `Auto-fills ${dynamicAmountText} when scanned`}
+                    </span>
+                  </p>
+                )}
+
+                <p className="text-[11px] text-slate-500 mt-1.5 text-center">
                   {ownerQr.bankName} · {ownerQr.accountNumber}
                 </p>
               </div>
             </div>
+
+            {displayQrSrc && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={savingQrCard}
+                  onClick={handleDownloadQr}
+                  className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {savingQrCard
+                      ? lang === 'km'
+                        ? 'កំពុងបង្កើតរូប QR...'
+                        : 'Preparing QR...'
+                      : lang === 'km'
+                        ? 'ទាញយករូប KHQR ទុកស្កេន'
+                        : 'Save KHQR Image'}
+                  </span>
+                </button>
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-white/10">
@@ -415,38 +575,20 @@ export function CheckoutModal({
               </label>
             </div>
 
-            {!user ? (
-              <div className="space-y-2">
-                <p className="text-xs text-slate-300 text-center">
-                  {lang === 'km'
-                    ? 'សូមចូលគណនី Google ១ ជំហាន ដើម្បីរក្សាទុកវិក្កយបត្រ និងតាមដានស្ថានភាពការបញ្ចូលពេជ្រ។'
-                    : 'Sign in with Google in one tap to submit your order and track live delivery status.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4" aria-hidden="true" />
-                  <span>{lang === 'km' ? 'ចូលគណនី Google ដើម្បីបញ្ជាក់ការបញ្ជាទិញ' : 'Sign in with Google to Confirm'}</span>
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirm}
-                className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {submitting
-                  ? lang === 'km'
-                    ? 'កំពុងផ្ញើការបញ្ជាទិញ...'
-                    : 'Submitting Order...'
-                  : lang === 'km'
-                    ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — ផ្ញើការបញ្ជាទិញ'
-                    : 'I Have Paid — Submit Order'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleConfirm}
+              className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {submitting
+                ? lang === 'km'
+                  ? 'កំពុងផ្ញើការបញ្ជាទិញ...'
+                  : 'Submitting Order...'
+                : lang === 'km'
+                  ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — ផ្ញើការបញ្ជាទិញ'
+                  : 'I Have Paid — Submit Order'}
+            </button>
           </div>
         )}
       </div>
