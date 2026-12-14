@@ -1,0 +1,236 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'ffyousaaa@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity Blueprint Validators (synchronized with firebase-blueprint.json)
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll([
+        'storeName', 'bankName', 'accountName', 'accountNumber',
+        'telegram', 'phone', 'khrRate', 'qrImageUrl', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'storeName', 'bankName', 'accountName', 'accountNumber',
+        'telegram', 'phone', 'khrRate', 'qrImageUrl', 'updatedAt'
+      ]) &&
+      data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 60 &&
+      data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80 &&
+      data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 80 &&
+      data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 40 &&
+      data.telegram is string && data.telegram.size() <= 60 &&
+      data.phone is string && data.phone.size() <= 30 &&
+      data.khrRate is number && data.khrRate >= 1000 && data.khrRate <= 10000 &&
+      data.qrImageUrl is string && data.qrImageUrl.size() <= 120000 &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll([
+        'gameId', 'title', 'bonus', 'priceUsd',
+        'tagKm', 'tagEn', 'sortOrder', 'active', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'gameId', 'title', 'bonus', 'priceUsd',
+        'tagKm', 'tagEn', 'sortOrder', 'active', 'updatedAt'
+      ]) &&
+      data.gameId in ['freefire', 'mlbb', 'roblox'] &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+      data.bonus is string && data.bonus.size() <= 80 &&
+      data.priceUsd is number && data.priceUsd > 0 && data.priceUsd <= 5000 &&
+      data.tagKm is string && data.tagKm.size() <= 40 &&
+      data.tagEn is string && data.tagEn.size() <= 40 &&
+      data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+      data.active is bool &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'nameKm', 'nameEn', 'categoryKm', 'categoryEn',
+        'descriptionKm', 'descriptionEn', 'priceUsd',
+        'stockTextKm', 'stockTextEn', 'iconKey',
+        'active', 'sortOrder', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'nameKm', 'nameEn', 'categoryKm', 'categoryEn',
+        'descriptionKm', 'descriptionEn', 'priceUsd',
+        'stockTextKm', 'stockTextEn', 'iconKey',
+        'active', 'sortOrder', 'updatedAt'
+      ]) &&
+      data.nameKm is string && data.nameKm.size() >= 1 && data.nameKm.size() <= 100 &&
+      data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100 &&
+      data.categoryKm is string && data.categoryKm.size() <= 60 &&
+      data.categoryEn is string && data.categoryEn.size() <= 60 &&
+      data.descriptionKm is string && data.descriptionKm.size() <= 300 &&
+      data.descriptionEn is string && data.descriptionEn.size() <= 300 &&
+      data.priceUsd is number && data.priceUsd > 0 && data.priceUsd <= 5000 &&
+      data.stockTextKm is string && data.stockTextKm.size() <= 80 &&
+      data.stockTextEn is string && data.stockTextEn.size() <= 80 &&
+      data.iconKey in ['cooler', 'earbuds', 'sleeves', 'mousepad', 'giftcard', 'stand'] &&
+      data.active is bool &&
+      data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderCode', 'customerUid', 'customerEmail', 'customerContact',
+        'orderType', 'title', 'subtitle', 'accountInfo',
+        'paymentMethod', 'totalUsd', 'status', 'hasSlip',
+        'adminNote', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderCode', 'customerUid', 'customerEmail', 'customerContact',
+        'orderType', 'title', 'subtitle', 'accountInfo',
+        'paymentMethod', 'totalUsd', 'status', 'hasSlip',
+        'adminNote', 'createdAt', 'updatedAt'
+      ]) &&
+      data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 32 && data.orderCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+      data.customerEmail is string && data.customerEmail.size() <= 160 &&
+      data.customerContact is string && data.customerContact.size() <= 80 &&
+      data.orderType in ['topup', 'shop'] &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+      data.subtitle is string && data.subtitle.size() <= 120 &&
+      data.accountInfo is string && data.accountInfo.size() >= 1 && data.accountInfo.size() <= 160 &&
+      data.paymentMethod in ['khqr', 'aba', 'acleda', 'wing'] &&
+      data.totalUsd is number && data.totalUsd > 0 && data.totalUsd <= 10000 &&
+      data.status in ['pending', 'processing', 'completed', 'cancelled'] &&
+      data.hasSlip is bool &&
+      data.adminNote is string && data.adminNote.size() <= 200 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+      data.keys().hasOnly(['email', 'createdAt']) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // 1. Public Storefront Config (/storeConfig/public)
+    match /storeConfig/{configId} {
+      allow get: if isValidId(configId) && (configId == 'public' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(configId) && configId == 'public' && isValidStoreConfig(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(configId) && isValidStoreConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeName', 'bankName', 'accountName', 'accountNumber',
+          'telegram', 'phone', 'khrRate', 'qrImageUrl', 'updatedAt'
+        ]) && isAdmin();
+      allow delete: if false;
+    }
+
+    // 2. Diamond / Robux Top-Up Packages (Public Catalog, Admin-Only Write)
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create: if isVerifiedUser() && isValidId(packageId) && isValidPackage(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(packageId) && isValidPackage(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameId', 'title', 'bonus', 'priceUsd',
+          'tagKm', 'tagEn', 'sortOrder', 'active', 'updatedAt'
+        ]) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(packageId) && isAdmin();
+    }
+
+    // 3. Online Shop Products (Public Catalog, Admin-Only Write)
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isVerifiedUser() && isValidId(productId) && isValidProduct(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nameKm', 'nameEn', 'categoryKm', 'categoryEn',
+          'descriptionKm', 'descriptionEn', 'priceUsd',
+          'stockTextKm', 'stockTextEn', 'iconKey',
+          'active', 'sortOrder', 'updatedAt'
+        ]) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
+    }
+
+    // 4. Customer Orders (PII Isolated: Owner or Admin Only)
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (
+        existing().customerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().customerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().customerEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().customerEmail == existing().customerEmail &&
+        incoming().orderType == existing().orderType &&
+        incoming().totalUsd == existing().totalUsd &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 1: Admin can update order status and adminNote
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
+            isAdmin()
+          ) ||
+          // Tier 2: Customer can cancel ONLY while still pending (terminal state locked)
+          (
+            existing().customerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(orderId) && isAdmin();
+    }
+
+    // 5. Admin Roles (Admin-Only)
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (adminUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(adminUid) && isValidAdminRole(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(adminUid) && isAdmin();
+    }
+  }
+}

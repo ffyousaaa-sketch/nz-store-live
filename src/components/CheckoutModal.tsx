@@ -1,0 +1,455 @@
+import { ChangeEvent, useEffect, useState } from 'react';
+import { Check, CheckCircle2, Copy, LogIn, Upload, X } from 'lucide-react';
+import { User } from 'firebase/auth';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  formatKhr,
+  formatUsd,
+  Lang,
+  OrderRecord,
+  OwnerQrConfig,
+  PAYMENT_METHODS,
+  PaymentMethodId,
+} from '../data/storeData';
+
+export interface PendingCheckout {
+  orderId: string;
+  type: 'topup' | 'shop';
+  title: string;
+  subtitle: string;
+  accountInfo: string;
+  customerContact: string;
+  paymentMethod: PaymentMethodId;
+  totalUsd: number;
+}
+
+interface CheckoutModalProps {
+  checkout: PendingCheckout | null;
+  lang: Lang;
+  ownerQr: OwnerQrConfig;
+  user: User | null;
+  onSignIn: () => Promise<void>;
+  onClose: () => void;
+  onOrderCreated: (order: OrderRecord) => void;
+  onToast: (message: string) => void;
+}
+
+function DefaultKhqrSvg({ seed }: { seed: string }) {
+  const size = 15;
+  const cells: { x: number; y: number }[] = [];
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 999983;
+  }
+
+  const isFinder = (x: number, y: number) =>
+    (x < 4 && y < 4) || (x >= size - 4 && y < 4) || (x < 4 && y >= size - 4);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (isFinder(x, y)) continue;
+      if (x >= 6 && x <= 8 && y >= 6 && y <= 8) continue;
+      const val = (hash + x * 17 + y * 37 + x * y * 7) % 11;
+      if (val % 2 === 0 || val === 3) {
+        cells.push({ x, y });
+      }
+    }
+  }
+
+  return (
+    <svg viewBox="0 0 170 170" className="w-44 h-44" role="img" aria-label="KHQR Payment Code">
+      <rect width="170" height="170" rx="10" fill="#FFFFFF" />
+      <g transform="translate(10,10)">
+        {[
+          [0, 0],
+          [110, 0],
+          [0, 110],
+        ].map(([fx, fy], idx) => (
+          <g key={idx} transform={`translate(${fx},${fy})`}>
+            <rect width="40" height="40" rx="6" fill="#0F172A" />
+            <rect x="6" y="6" width="28" height="28" rx="3" fill="#FFFFFF" />
+            <rect x="12" y="12" width="16" height="16" rx="2" fill="#0F172A" />
+          </g>
+        ))}
+
+        {cells.map((c, idx) => (
+          <rect
+            key={idx}
+            x={c.x * 10}
+            y={c.y * 10}
+            width="8.5"
+            height="8.5"
+            rx="1.5"
+            fill="#0F172A"
+          />
+        ))}
+
+        <rect x="57" y="57" width="36" height="36" rx="8" fill="#E11D48" />
+        <text
+          x="75"
+          y="79"
+          textAnchor="middle"
+          fill="#FFFFFF"
+          fontSize="12"
+          fontWeight="800"
+          fontFamily="Plus Jakarta Sans, sans-serif"
+        >
+          NZ
+        </text>
+      </g>
+    </svg>
+  );
+}
+
+export function CheckoutModal({
+  checkout,
+  lang,
+  ownerQr,
+  user,
+  onSignIn,
+  onClose,
+  onOrderCreated,
+  onToast,
+}: CheckoutModalProps) {
+  const [slipName, setSlipName] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (checkout) {
+      setSlipName(null);
+      setConfirmedOrder(null);
+      setCopiedField(null);
+      setSubmitting(false);
+    }
+  }, [checkout]);
+
+  useEffect(() => {
+    if (!checkout) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [checkout, onClose]);
+
+  if (!checkout) return null;
+
+  const methodObj = PAYMENT_METHODS.find((m) => m.id === checkout.paymentMethod);
+
+  const handleCopy = async (value: string, fieldKey: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(fieldKey);
+      onToast(lang === 'km' ? 'បានចម្លងរួចរាល់' : 'Copied to clipboard');
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      onToast(value);
+    }
+  };
+
+  const handleSlipUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSlipName(file.name);
+      onToast(
+        lang === 'km' ? 'បានភ្ជាប់វិក្កយបត្របង់ប្រាក់រួចរាល់' : 'Payment slip attached'
+      );
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (!user || !user.emailVerified) {
+      await onSignIn();
+      return;
+    }
+
+    setSubmitting(true);
+    const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const path = `orders/${docId}`;
+
+    try {
+      await setDoc(doc(db, 'orders', docId), {
+        orderCode: docId.slice(0, 32),
+        customerUid: user.uid,
+        customerEmail: (user.email || '').slice(0, 160),
+        customerContact: checkout.customerContact.slice(0, 80),
+        orderType: checkout.type,
+        title: checkout.title.slice(0, 120),
+        subtitle: checkout.subtitle.slice(0, 120),
+        accountInfo: checkout.accountInfo.slice(0, 160),
+        paymentMethod: checkout.paymentMethod,
+        totalUsd: Math.round(checkout.totalUsd * 100) / 100,
+        status: 'pending',
+        hasSlip: Boolean(slipName),
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const order: OrderRecord = {
+        id: docId,
+        orderCode: docId,
+        customerUid: user.uid,
+        customerEmail: user.email || '',
+        customerContact: checkout.customerContact,
+        createdAt: new Date().toLocaleString(lang === 'km' ? 'km-KH' : 'en-US', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+        type: checkout.type,
+        title: checkout.title,
+        subtitle: checkout.subtitle,
+        accountInfo: checkout.accountInfo,
+        paymentMethod: checkout.paymentMethod,
+        totalUsd: checkout.totalUsd,
+        status: 'pending',
+        hasSlip: Boolean(slipName),
+        adminNote: '',
+      };
+
+      setConfirmedOrder(order);
+      onOrderCreated(order);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="checkout-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#120e22] border border-white/15 rounded-2xl shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 px-6 py-4 bg-[#120e22]/95 border-b border-white/10">
+          <div>
+            <h2 id="checkout-modal-title" className="text-base font-bold text-white">
+              {confirmedOrder
+                ? lang === 'km'
+                  ? 'វិក្កយបត្របញ្ជាក់ការបញ្ជាទិញ'
+                  : 'Order Submitted Receipt'
+                : lang === 'km'
+                  ? 'ស្កេន KHQR ដើម្បីទូទាត់ប្រាក់'
+                  : 'Scan KHQR to Complete Payment'}
+            </h2>
+            <p className="text-xs text-slate-400 font-mono-num">{checkout.orderId}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {confirmedOrder ? (
+          <div className="p-6 space-y-6">
+            <div className="text-center space-y-3 py-2">
+              <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+              </div>
+              <h3 className="text-xl font-bold text-white">
+                {lang === 'km' ? 'បានផ្ញើការបញ្ជាទិញទៅកាន់ហាងរួចរាល់!' : 'Order Sent to NZ STORE!'}
+              </h3>
+              <p className="text-sm text-slate-300 leading-[1.7] max-w-sm mx-auto">
+                {confirmedOrder.type === 'topup'
+                  ? lang === 'km'
+                    ? 'ម្ចាស់ហាងកំពុងពិនិត្យការទូទាត់ និងបញ្ចូលពេជ្រចូលគណនីអ្នកក្នុង ១ – ៣ នាទី។ អ្នកអាចតាមដានស្ថានភាពក្នុង «ប្រវត្តិបញ្ជាទិញ»។'
+                    : 'The store owner is reviewing your payment and will top up your account in 1–3 minutes. Track live status in My Orders.'
+                  : lang === 'km'
+                    ? 'យើងបានទទួលការបញ្ជាទិញទំនិញរបស់អ្នកហើយ ហើយនឹងទាក់ទងដើម្បីដឹកជញ្ជូនភ្លាមៗ។'
+                    : 'We have received your order and will contact you shortly for delivery.'}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#090710] border border-white/10 p-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'លេខកូដបញ្ជាទិញ' : 'Order ID'}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(confirmedOrder.id, 'receipt-id')}
+                  className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#22d3ee] cursor-pointer"
+                >
+                  <span>{confirmedOrder.id}</span>
+                  {copiedField === 'receipt-id' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'ផលិតផល' : 'Item'}</span>
+                <span className="font-semibold text-white text-right">{confirmedOrder.title}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'គណនី' : 'Account'}</span>
+                <span className="font-mono-num text-slate-200 text-right">
+                  {confirmedOrder.accountInfo}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <span className="text-slate-400">{lang === 'km' ? 'ទឹកប្រាក់ត្រូវបង់' : 'Amount'}</span>
+                <span className="font-mono-num font-bold text-white">
+                  {formatUsd(confirmedOrder.totalUsd)} ({formatKhr(confirmedOrder.totalUsd, ownerQr.khrRate)})
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] cursor-pointer"
+            >
+              {lang === 'km' ? 'រួចរាល់ — ត្រឡប់ទៅហាងវិញ' : 'Done — Return to Store'}
+            </button>
+          </div>
+        ) : (
+          <div className="p-6 space-y-5">
+            <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#090710] border border-white/10">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400">{checkout.subtitle}</p>
+                <p className="text-sm font-bold text-white truncate">{checkout.title}</p>
+                <p className="text-xs text-slate-300 font-mono-num truncate mt-0.5">
+                  {checkout.accountInfo}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-xl font-extrabold text-[#22d3ee] font-mono-num">
+                  {formatUsd(checkout.totalUsd)}
+                </p>
+                <p className="text-xs text-slate-400 font-mono-num">
+                  {formatKhr(checkout.totalUsd, ownerQr.khrRate)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white text-slate-900 overflow-hidden shadow-xl max-w-xs mx-auto">
+              <div className="bg-[#E11D48] px-5 py-2.5 flex items-center justify-between">
+                <span className="text-xs font-extrabold tracking-wider text-white">KHQR</span>
+                <span className="text-xs font-semibold text-white/90">
+                  {methodObj?.name || ownerQr.bankName}
+                </span>
+              </div>
+              <div className="px-5 pt-4 pb-2 border-b border-dashed border-slate-200">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                  {ownerQr.accountName}
+                </p>
+                <p className="text-2xl font-extrabold text-slate-950 font-mono-num mt-0.5">
+                  {formatUsd(checkout.totalUsd)}
+                </p>
+              </div>
+              <div className="p-5 flex flex-col items-center justify-center">
+                {ownerQr.qrImageDataUrl ? (
+                  <img
+                    src={ownerQr.qrImageDataUrl}
+                    alt={`${ownerQr.storeName} KHQR Payment`}
+                    className="w-48 h-48 object-contain rounded-lg"
+                  />
+                ) : (
+                  <DefaultKhqrSvg seed={`${ownerQr.accountNumber}-${checkout.orderId}`} />
+                )}
+                <p className="text-[11px] text-slate-500 mt-3 text-center">
+                  {ownerQr.bankName} · {ownerQr.accountNumber}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-white/10">
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-400">
+                    {ownerQr.bankName} · {ownerQr.accountName}
+                  </p>
+                  <p className="text-sm font-bold text-white font-mono-num">
+                    {ownerQr.accountNumber}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(ownerQr.accountNumber, 'acc')}
+                  className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-white/10 hover:bg-white/20 cursor-pointer shrink-0"
+                >
+                  {copiedField === 'acc' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{lang === 'km' ? 'ចម្លងលេខ' : 'Copy'}</span>
+                </button>
+              </div>
+
+              <label className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-dashed border-white/20 hover:border-[#22d3ee]/60 cursor-pointer transition-colors">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Upload className="w-4 h-4 text-[#22d3ee] shrink-0" aria-hidden="true" />
+                  <span className="text-xs text-slate-300 truncate">
+                    {slipName
+                      ? slipName
+                      : lang === 'km'
+                        ? 'ភ្ជាប់រូបភាពវិក្កយបត្របង់ប្រាក់ (មិនបង្ខំ)'
+                        : 'Attach payment receipt screenshot (optional)'}
+                  </span>
+                </div>
+                <span className="text-xs font-semibold text-[#22d3ee] shrink-0">
+                  {lang === 'km' ? 'ជ្រើសរើស' : 'Browse'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSlipUpload}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            {!user ? (
+              <div className="space-y-2">
+                <p className="text-xs text-slate-300 text-center">
+                  {lang === 'km'
+                    ? 'សូមចូលគណនី Google ១ ជំហាន ដើម្បីរក្សាទុកវិក្កយបត្រ និងតាមដានស្ថានភាពការបញ្ចូលពេជ្រ។'
+                    : 'Sign in with Google in one tap to submit your order and track live delivery status.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <span>{lang === 'km' ? 'ចូលគណនី Google ដើម្បីបញ្ជាក់ការបញ្ជាទិញ' : 'Sign in with Google to Confirm'}</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirm}
+                className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {submitting
+                  ? lang === 'km'
+                    ? 'កំពុងផ្ញើការបញ្ជាទិញ...'
+                    : 'Submitting Order...'
+                  : lang === 'km'
+                    ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — ផ្ញើការបញ្ជាទិញ'
+                    : 'I Have Paid — Submit Order'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

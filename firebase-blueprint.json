@@ -1,0 +1,313 @@
+{
+  "entities": {
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Public storefront configuration including store name, KHQR bank details, exchange rate, and compressed QR image.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "telegram": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "khrRate": {
+          "type": "number",
+          "description": "Exchange rate from 1 USD to KHR (e.g. 4100)"
+        },
+        "qrImageUrl": {
+          "type": "string",
+          "maxLength": 120000,
+          "description": "Optional compressed QR image data URL or HTTPS URL"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeName",
+        "bankName",
+        "accountName",
+        "accountNumber",
+        "telegram",
+        "phone",
+        "khrRate",
+        "qrImageUrl",
+        "updatedAt"
+      ]
+    },
+    "DiamondPackage": {
+      "title": "DiamondPackage",
+      "description": "A top-up diamond or Robux package managed by the store admin and publicly visible to shoppers.",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "enum": ["freefire", "mlbb", "roblox"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bonus": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "priceUsd": {
+          "type": "number"
+        },
+        "tagKm": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tagEn": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "gameId",
+        "title",
+        "bonus",
+        "priceUsd",
+        "tagKm",
+        "tagEn",
+        "sortOrder",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "ShopProduct": {
+      "title": "ShopProduct",
+      "description": "An online shop item or digital gift card managed by the store admin.",
+      "type": "object",
+      "properties": {
+        "nameKm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "categoryKm": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "categoryEn": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "descriptionKm": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "descriptionEn": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "priceUsd": {
+          "type": "number"
+        },
+        "stockTextKm": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "stockTextEn": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": ["cooler", "earbuds", "sleeves", "mousepad", "giftcard", "stand"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nameKm",
+        "nameEn",
+        "categoryKm",
+        "categoryEn",
+        "descriptionKm",
+        "descriptionEn",
+        "priceUsd",
+        "stockTextKm",
+        "stockTextEn",
+        "iconKey",
+        "active",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "CustomerOrder": {
+      "title": "CustomerOrder",
+      "description": "A customer top-up or online shop order visible only to the owning customer and store admins.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customerContact": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["topup", "shop"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "accountInfo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["khqr", "aba", "acleda", "wing"]
+        },
+        "totalUsd": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "cancelled"]
+        },
+        "hasSlip": {
+          "type": "boolean"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderCode",
+        "customerUid",
+        "customerEmail",
+        "customerContact",
+        "orderType",
+        "title",
+        "subtitle",
+        "accountInfo",
+        "paymentMethod",
+        "totalUsd",
+        "status",
+        "hasSlip",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin record granting store management privileges.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Public storefront settings document (specifically /storeConfig/public)."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/DiamondPackage" },
+      "description": "Publicly readable diamond/Robux top-up packages editable only by store admins."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/ShopProduct" },
+      "description": "Publicly readable online shop items editable only by store admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CustomerOrder" },
+      "description": "Customer orders isolated per customerUid with full admin management."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Store admin role records managed only by admins."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "NZ STORE",
+  "description": "NZ STORE — ហាងលក់ពេជ្រហ្គេមអនឡាញ Free Fire, Mobile Legends, Roblox និងទំនិញអនឡាញ រហ័សទាន់ចិត្ត ២៤/៧។",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
