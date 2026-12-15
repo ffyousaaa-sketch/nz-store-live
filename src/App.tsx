@@ -743,11 +743,20 @@ export default function App() {
                     ? lang === 'km'
                       ? 'ទំនិញអនឡាញមិនទាន់មានស្តុក'
                       : 'Online Shop Currently Out of Stock'
-                    : lang === 'km'
-                      ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
-                      : `Instant ${currentGame.currencyName.en} Top-Up`}
+                    : activeTab === 'roblox' && lang === 'km'
+                      ? 'បញ្ចូល Robux Send និងកាត Roblox រហ័ស តម្លៃសមរម្យ'
+                      : lang === 'km'
+                        ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
+                        : `Instant ${currentGame.currencyName.en} Top-Up`}
                 </h1>
               </div>
+              {activeTab === 'roblox' && (
+                <p className="text-xs sm:text-sm font-semibold text-amber-200 leading-[1.75] bg-amber-500/15 border border-amber-400/35 rounded-xl px-3.5 py-2.5">
+                  {lang === 'km'
+                    ? '⚠️ បញ្ជាក់៖ អាខោនជាប់ Unchecked អាខោនជាប់ Kid ជាប់ Select ឬ Limit ពេញហើយ មិនអាចដាក់បានទេ សូមអរគុណ 🙏🥰'
+                    : '⚠️ Notice: Accounts with Unchecked status, Kid restriction, Select lock, or full Limit cannot receive Robux. Thank you 🙏🥰'}
+                </p>
+              )}
               <p className="text-xs sm:text-sm text-cyan-100/90 leading-[1.75] bg-[#22d3ee]/10 border border-[#22d3ee]/25 rounded-xl px-3.5 py-2.5">
                 {lang === 'km'
                   ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
@@ -961,6 +970,14 @@ export default function App() {
                     </p>
                   )}
 
+                  {currentGame.id === 'roblox' && (
+                    <p className="text-xs font-medium text-amber-200 leading-[1.65] bg-amber-500/10 border border-amber-400/30 rounded-xl px-3.5 py-2.5">
+                      {lang === 'km'
+                        ? '⚠️ បញ្ជាក់៖ អាខោនជាប់ Unchecked អាខោនជាប់ Kid ជាប់ Select ឬ Limit ពេញហើយ មិនអាចដាក់បានទេ សូមអរគុណ 🙏🥰'
+                        : '⚠️ Notice: Accounts with Unchecked status, Kid restriction, Select lock, or full Limit cannot receive Robux. Thank you 🙏🥰'}
+                    </p>
+                  )}
+
                   {accountError && (
                     <p role="alert" className="text-xs font-medium text-rose-400">
                       {accountError}
@@ -987,7 +1004,13 @@ export default function App() {
                 <div className="surface-panel rounded-2xl p-6 space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/10">
                     <h2 className="text-base sm:text-lg font-bold text-white">
-                      {lang === 'km' ? '02. ជ្រើសរើសកញ្ចប់បញ្ចូល' : '02. Select Top-Up Package'}
+                      {currentGame.id === 'roblox'
+                        ? lang === 'km'
+                          ? '02. ជ្រើសរើសកញ្ចប់ Robux Send'
+                          : '02. Select Robux Send Package'
+                        : lang === 'km'
+                          ? '02. ជ្រើសរើសកញ្ចប់បញ្ចូល'
+                          : '02. Select Top-Up Package'}
                     </h2>
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-slate-400 font-mono-num">
@@ -1021,12 +1044,38 @@ export default function App() {
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
-                              <Gem
-                                className={`w-4 h-4 shrink-0 ${
-                                  isSelected ? 'text-[#22d3ee]' : 'text-[#ff5ca8]'
-                                }`}
-                                aria-hidden="true"
-                              />
+                              {currentGame.id === 'roblox' ? (
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  className={`w-5 h-5 shrink-0 ${
+                                    isSelected ? 'text-[#22d3ee]' : 'text-[#c9739c]'
+                                  }`}
+                                  fill="none"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M12 2L20.66 7V17L12 22L3.34 17V7L12 2Z"
+                                    stroke="currentColor"
+                                    strokeWidth="2.4"
+                                    strokeLinejoin="round"
+                                  />
+                                  <rect
+                                    x="8.7"
+                                    y="8.7"
+                                    width="6.6"
+                                    height="6.6"
+                                    rx="1.4"
+                                    fill="currentColor"
+                                  />
+                                </svg>
+                              ) : (
+                                <Gem
+                                  className={`w-4 h-4 shrink-0 ${
+                                    isSelected ? 'text-[#22d3ee]' : 'text-[#ff5ca8]'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                              )}
                               {pkg.tag && (
                                 <span className="text-[11px] font-semibold text-[#ff5ca8]">
                                   {pkg.tag[lang]}
