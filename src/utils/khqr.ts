@@ -54,6 +54,26 @@ export function parseEmvTlv(raw: string): TlvItem[] | null {
   return items.length >= 4 ? items : null;
 }
 
+export function parseSubTlv(raw: string): TlvItem[] | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return [];
+  const items: TlvItem[] = [];
+  let idx = 0;
+  while (idx < cleaned.length) {
+    if (idx + 4 > cleaned.length) return null;
+    const tag = cleaned.slice(idx, idx + 2);
+    const lenStr = cleaned.slice(idx + 2, idx + 4);
+    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenStr)) return null;
+    const len = parseInt(lenStr, 10);
+    const start = idx + 4;
+    const end = start + len;
+    if (end > cleaned.length) return null;
+    items.push({ tag, value: cleaned.slice(start, end) });
+    idx = end;
+  }
+  return items;
+}
+
 export function isValidKhqrPayload(raw: string): boolean {
   const trimmed = raw.trim();
   const items = parseEmvTlv(trimmed);
@@ -76,12 +96,15 @@ export interface DynamicKhqrResult {
 
 /**
  * Converts a merchant's static or dynamic Bakong/ABA KHQR string into a valid
- * Dynamic KHQR string with the exact transaction amount pre-filled (Tag 01=12, Tag 54=amount, Tag 63=CRC16).
+ * Dynamic KHQR string with exact transaction amount (Tag 01=12, Tag 54=amount),
+ * unique Bill Number (Tag 62 sub-tag 01), Bakong timestamp (Tag 99 sub-tag 00),
+ * and CRC16 (Tag 63) so every checkout order has a unique MD5 hash for Bakong Open API.
  */
 export function buildDynamicKhqr(
   basePayload: string,
   amountUsd: number,
-  khrRate: number
+  khrRate: number,
+  orderId?: string
 ): DynamicKhqrResult | null {
   const items = parseEmvTlv(basePayload);
   if (!items || !isValidKhqrPayload(basePayload)) return null;
@@ -102,9 +125,17 @@ export function buildDynamicKhqr(
     formattedAmount = `$${usd.toFixed(2)}`;
   }
 
-  // Strip old initiation method, amount, stale timestamp (99), and CRC (63)
+  const existingTag62 = items.find((i) => i.tag === '62')?.value || '';
+
+  // Strip old initiation method, amount, additional data (rebuilt below), stale timestamp (99), and CRC (63)
   const preserved = items.filter(
-    (i) => i.tag !== '00' && i.tag !== '01' && i.tag !== '54' && i.tag !== '63' && i.tag !== '99'
+    (i) =>
+      i.tag !== '00' &&
+      i.tag !== '01' &&
+      i.tag !== '54' &&
+      i.tag !== '62' &&
+      i.tag !== '63' &&
+      i.tag !== '99'
   );
 
   const rebuilt: TlvItem[] = [
@@ -124,6 +155,24 @@ export function buildDynamicKhqr(
     rebuilt.push({ tag: '53', value: '840' });
     rebuilt.push({ tag: '54', value: amountValue });
   }
+
+  // Embed unique Bill Number in Tag 62 (sub-tag 01) while keeping any other existing sub-tags
+  const cleanBill = (orderId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 25);
+  if (cleanBill) {
+    const existingSubItems = existingTag62 ? parseSubTlv(existingTag62) : [];
+    const keptSubTags = (existingSubItems || []).filter((s) => s.tag !== '01');
+    const tag62Value = [
+      formatTlv('01', cleanBill),
+      ...keptSubTags.map((s) => formatTlv(s.tag, s.value)),
+    ].join('');
+    rebuilt.push({ tag: '62', value: tag62Value });
+  } else if (existingTag62) {
+    rebuilt.push({ tag: '62', value: existingTag62 });
+  }
+
+  // Embed Bakong Tag 99 creation timestamp (sub-tag 00 = 13-digit epoch ms) so every QR MD5 is unique
+  const createdMs = String(Date.now());
+  rebuilt.push({ tag: '99', value: formatTlv('00', createdMs) });
 
   const body = rebuilt.map((i) => formatTlv(i.tag, i.value)).join('') + '6304';
   const crc = crc16CcittFalse(body);
@@ -310,3 +359,95 @@ export async function buildDownloadableKhqrCard(params: {
 
   return canvas.toDataURL('image/png');
 }
+
+/**
+ * Generates an official downloadable Paid Receipt PNG only after Bakong confirms payment.
+ */
+export function buildDownloadableReceiptCard(params: {
+  storeName: string;
+  orderId: string;
+  itemTitle: string;
+  accountInfo: string;
+  paidAmountText: string;
+  txHash: string;
+  paidAtText: string;
+}): string {
+  const width = 600;
+  const height = 740;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  // Dark premium card background
+  ctx.fillStyle = '#0B0914';
+  ctx.fillRect(0, 0, width, height);
+
+  // Emerald verified header bar
+  ctx.fillStyle = '#059669';
+  ctx.fillRect(0, 0, width, 118);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText('OFFICIAL PAID RECEIPT', width / 2, 56);
+  ctx.font = '600 18px sans-serif';
+  ctx.fillStyle = '#D1FAE5';
+  ctx.fillText(`${params.storeName.toUpperCase()} · VERIFIED BY BAKONG`, width / 2, 90);
+
+  // Amount highlight box
+  ctx.fillStyle = '#141126';
+  ctx.fillRect(36, 150, width - 72, 116);
+  ctx.strokeStyle = '#10B981';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(36, 150, width - 72, 116);
+
+  ctx.fillStyle = '#6EE7B7';
+  ctx.font = '700 16px sans-serif';
+  ctx.fillText('AMOUNT PAID', width / 2, 186);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 44px sans-serif';
+  ctx.fillText(params.paidAmountText, width / 2, 240);
+
+  // Detail rows
+  const rows: [string, string][] = [
+    ['STATUS', 'PAID · VERIFIED'],
+    ['ORDER ID', params.orderId],
+    ['ITEM', params.itemTitle.slice(0, 32)],
+    ['ACCOUNT', params.accountInfo.slice(0, 32)],
+    ['BAKONG REF', params.txHash ? `${params.txHash.slice(0, 22)}...` : 'BAKONG-OK'],
+    ['PAID TIME', params.paidAtText],
+  ];
+
+  let y = 320;
+  for (const [label, value] of rows) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '600 16px sans-serif';
+    ctx.fillText(label, 42, y);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = label === 'STATUS' ? '#34D399' : '#F8FAFC';
+    ctx.font = '700 17px sans-serif';
+    ctx.fillText(value, width - 42, y);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(42, y + 18);
+    ctx.lineTo(width - 42, y + 18);
+    ctx.stroke();
+
+    y += 56;
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '500 15px sans-serif';
+  ctx.fillText('Thank you for shopping at salech.store', width / 2, 696);
+
+  return canvas.toDataURL('image/png');
+}
+

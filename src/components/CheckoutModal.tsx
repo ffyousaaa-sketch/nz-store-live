@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, Send, Sparkles, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  Loader2,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -14,6 +27,7 @@ import {
 } from '../data/storeData';
 import {
   buildDownloadableKhqrCard,
+  buildDownloadableReceiptCard,
   buildDynamicKhqr,
   decodeKhqrFromImageSrc,
   generateKhqrDataUrl,
@@ -29,6 +43,14 @@ export interface PendingCheckout {
   customerContact: string;
   paymentMethod: PaymentMethodId;
   totalUsd: number;
+}
+
+interface VerifiedPaymentInfo {
+  txHash: string;
+  amount: number;
+  currency: string;
+  fromAccountId: string;
+  verifiedAtText: string;
 }
 
 interface CheckoutModalProps {
@@ -119,16 +141,24 @@ export function CheckoutModal({
   onToast,
 }: CheckoutModalProps) {
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [verifiedPayment, setVerifiedPayment] = useState<VerifiedPaymentInfo | null>(null);
+  const [confirmStep, setConfirmStep] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkingBakong, setCheckingBakong] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [failedChecks, setFailedChecks] = useState(0);
+  const [cooldownSec, setCooldownSec] = useState(0);
   const [savingQrCard, setSavingQrCard] = useState(false);
 
-  // Track which checkout orderId has already been auto-saved to Firestore / alerted to Telegram
+  // Track per-order persistence, Telegram alerts, and stable KHQR generation
   const savedOrderRef = useRef<string | null>(null);
   const alertedCreatedRef = useRef<string | null>(null);
   const savePromiseRef = useRef<Promise<OrderRecord | null> | null>(null);
+  const builtQrOrderRef = useRef<string | null>(null);
 
-  // Dynamic auto-amount KHQR state
+  // Dynamic auto-amount KHQR state (stable per orderId so Bakong MD5 never changes mid-scan)
+  const [dynamicQrPayload, setDynamicQrPayload] = useState<string | null>(null);
   const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState<string | null>(null);
   const [dynamicAmountText, setDynamicAmountText] = useState<string | null>(null);
 
@@ -231,13 +261,25 @@ export function CheckoutModal({
     [buildOrderRecord, onOrderCreated]
   );
 
+  // Cooldown timer between Bakong checks (preserves NBC's 100 req/day quota)
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = setTimeout(() => setCooldownSec((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldownSec]);
+
   // Immediately record the order + alert Telegram as soon as KHQR Checkout opens
-  // so even if the buyer pays in ABA and forgets to tap the confirm button, the owner still receives the order!
   useEffect(() => {
     if (!checkout) return;
     setConfirmedOrder(null);
+    setVerifiedPayment(null);
+    setConfirmStep(false);
     setCopiedField(null);
     setSubmitting(false);
+    setCheckingBakong(false);
+    setVerifyNotice(null);
+    setFailedChecks(0);
+    setCooldownSec(0);
 
     const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     if (alertedCreatedRef.current !== docId) {
@@ -248,11 +290,17 @@ export function CheckoutModal({
     }
   }, [checkout, buildOrderRecord, persistOrderOnce, sendTelegramAlert]);
 
-  // Build real EMVCo Dynamic KHQR (auto-filling exact order amount in ABA/ACLEDA/Wing/Bakong)
+  // Build unique EMVCo Dynamic KHQR once per orderId (with Tag 62 Bill Number + Tag 99 Timestamp)
   useEffect(() => {
     if (!checkout) {
+      builtQrOrderRef.current = null;
+      setDynamicQrPayload(null);
       setDynamicQrDataUrl(null);
       setDynamicAmountText(null);
+      return;
+    }
+
+    if (builtQrOrderRef.current === checkout.orderId) {
       return;
     }
 
@@ -270,15 +318,22 @@ export function CheckoutModal({
 
         if (!isValidKhqrPayload(basePayload)) {
           if (!cancelled) {
+            setDynamicQrPayload(null);
             setDynamicQrDataUrl(null);
             setDynamicAmountText(null);
           }
           return;
         }
 
-        const built = buildDynamicKhqr(basePayload, checkout.totalUsd, ownerQr.khrRate);
+        const built = buildDynamicKhqr(
+          basePayload,
+          checkout.totalUsd,
+          ownerQr.khrRate,
+          checkout.orderId
+        );
         if (!built) {
           if (!cancelled) {
+            setDynamicQrPayload(null);
             setDynamicQrDataUrl(null);
             setDynamicAmountText(null);
           }
@@ -287,11 +342,14 @@ export function CheckoutModal({
 
         const qrUrl = await generateKhqrDataUrl(built.payload);
         if (!cancelled) {
+          builtQrOrderRef.current = checkout.orderId;
+          setDynamicQrPayload(built.payload);
           setDynamicQrDataUrl(qrUrl);
           setDynamicAmountText(built.formattedAmount);
         }
       } catch {
         if (!cancelled) {
+          setDynamicQrPayload(null);
           setDynamicQrDataUrl(null);
           setDynamicAmountText(null);
         }
@@ -317,7 +375,7 @@ export function CheckoutModal({
 
   const methodObj = PAYMENT_METHODS.find((m) => m.id === checkout.paymentMethod);
   const displayQrSrc = dynamicQrDataUrl || ownerQr.qrImageDataUrl;
-  const isDynamicActive = Boolean(dynamicQrDataUrl && dynamicAmountText);
+  const isDynamicActive = Boolean(dynamicQrDataUrl && dynamicAmountText && dynamicQrPayload);
 
   const handleCopy = async (value: string, fieldKey: string) => {
     try {
@@ -360,12 +418,40 @@ export function CheckoutModal({
     }
   };
 
-  const handleConfirm = async () => {
+  const handleDownloadOfficialReceipt = () => {
+    if (!confirmedOrder || !verifiedPayment) return;
+    const paidAmountText =
+      verifiedPayment.currency === 'KHR'
+        ? `${Math.round(verifiedPayment.amount).toLocaleString('en-US')} KHR`
+        : `$${verifiedPayment.amount.toFixed(2)} USD`;
+
+    const receiptUrl = buildDownloadableReceiptCard({
+      storeName: ownerQr.storeName || 'NZ STORE',
+      orderId: confirmedOrder.id,
+      itemTitle: confirmedOrder.title,
+      accountInfo: confirmedOrder.accountInfo,
+      paidAmountText,
+      txHash: verifiedPayment.txHash,
+      paidAtText: verifiedPayment.verifiedAtText,
+    });
+    if (!receiptUrl) return;
+
+    const link = document.createElement('a');
+    link.href = receiptUrl;
+    link.download = `RECEIPT-${confirmedOrder.id}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    onToast(lang === 'km' ? 'បានទាញយកវិក្កយបត្រផ្លូវការរួចរាល់ ✅' : 'Official receipt saved ✅');
+  };
+
+  const handleManualPendingConfirm = async () => {
     setSubmitting(true);
     try {
       const saved = await persistOrderOnce(checkout, false);
       const finalOrder = saved || buildOrderRecord(checkout);
 
+      setVerifiedPayment(null);
       setConfirmedOrder(finalOrder);
       onOrderCreated(finalOrder, false);
       sendTelegramAlert(finalOrder, 'confirmed');
@@ -380,17 +466,133 @@ export function CheckoutModal({
     }
   };
 
+  /**
+   * Primary verification action:
+   * - Queries /api/check-bakong with the unique dynamic KHQR payload.
+   * - ONLY unlocks the official Paid Receipt if Bakong confirms payment (paid: true).
+   * - If Bakong confirms unpaid (paid: false), keeps the buyer on the KHQR screen (no receipt).
+   * - If BAKONG_API_TOKEN is not yet configured on Vercel (configured: false), falls back
+   *   gracefully to the safe 2-step manual Pending Verification flow.
+   */
+  const handleVerifyPayment = async () => {
+    if (checkingBakong || cooldownSec > 0) return;
+
+    if (!dynamicQrPayload) {
+      setConfirmStep(true);
+      return;
+    }
+
+    setCheckingBakong(true);
+    setVerifyNotice(null);
+
+    try {
+      const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+      const res = await fetch('/api/check-bakong', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          khqrPayload: dynamicQrPayload,
+          orderCode: docId,
+          title: checkout.title,
+          subtitle: checkout.subtitle,
+          accountInfo: checkout.accountInfo,
+          paymentMethod: checkout.paymentMethod,
+          totalUsd: checkout.totalUsd,
+          khrRate: ownerQr.khrRate,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        ok?: boolean;
+        configured?: boolean;
+        paid?: boolean;
+        cooldown?: boolean;
+        tokenInvalid?: boolean;
+        txHash?: string;
+        amount?: number;
+        currency?: string;
+        fromAccountId?: string;
+        verifiedAtIso?: string;
+        error?: string;
+      };
+
+      // Bakong API token not added to Vercel yet -> safe manual Pending flow (never fake Paid)
+      if (data.configured === false) {
+        setConfirmStep(true);
+        return;
+      }
+
+      if (data.paid === true) {
+        const saved = await persistOrderOnce(checkout, false);
+        const finalOrder = saved || buildOrderRecord(checkout);
+        const verifiedAtText = new Date(data.verifiedAtIso || Date.now()).toLocaleString(
+          lang === 'km' ? 'km-KH' : 'en-US',
+          { dateStyle: 'medium', timeStyle: 'short' }
+        );
+
+        setVerifiedPayment({
+          txHash: data.txHash || '',
+          amount: Number(data.amount) || checkout.totalUsd,
+          currency: data.currency || 'USD',
+          fromAccountId: data.fromAccountId || '',
+          verifiedAtText,
+        });
+        setConfirmedOrder(finalOrder);
+        onOrderCreated(finalOrder, false);
+        onToast(
+          lang === 'km'
+            ? 'បង់ប្រាក់ជោគជ័យ! ប្រព័ន្ធបានបញ្ជាក់លុយចូល ABA/Bakong រួចរាល់ ✅'
+            : 'Payment verified via Bakong ✅'
+        );
+        return;
+      }
+
+      // Not paid yet -> keep on KHQR screen, DO NOT show receipt
+      setFailedChecks((prev) => prev + 1);
+      setCooldownSec(5);
+
+      if (data.tokenInvalid) {
+        setVerifyNotice(
+          lang === 'km'
+            ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
+            : 'Auto-verification is updating — please send your ABA slip directly to Admin on Telegram.'
+        );
+      } else {
+        setVerifyNotice(
+          lang === 'km'
+            ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
+            : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
+        );
+      }
+    } catch {
+      // Network/local dev fallback when /api/check-bakong is unreachable
+      setConfirmStep(true);
+    } finally {
+      setCheckingBakong(false);
+    }
+  };
+
   const telegramHandle = ownerQr.telegram.trim().replace(/^@/, '');
-  const buildTelegramHref = (order: OrderRecord) => {
+  const buildTelegramHref = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
     if (!telegramHandle) return null;
     const msg = [
+      paidInfo ? '✅ PAID (Verified by Bakong)' : '⏳ Pending ABA Check',
       `Order: ${order.id}`,
       `Item: ${order.title}`,
       `Account: ${order.accountInfo}`,
       `Amount: ${formatUsd(order.totalUsd)} (${formatKhr(order.totalUsd, ownerQr.khrRate)})`,
-    ].join('\n');
+      paidInfo?.txHash ? `Bakong Ref: ${paidInfo.txHash.slice(0, 18)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
     return `https://t.me/${encodeURIComponent(telegramHandle)}?text=${encodeURIComponent(msg)}`;
   };
+
+  const formattedVerifiedAmount = verifiedPayment
+    ? verifiedPayment.currency === 'KHR'
+      ? `${Math.round(verifiedPayment.amount).toLocaleString('en-US')} ៛`
+      : `$${verifiedPayment.amount.toFixed(2)}`
+    : '';
 
   return (
     <div
@@ -409,9 +611,13 @@ export function CheckoutModal({
           <div>
             <h2 id="checkout-modal-title" className="text-base font-bold text-white">
               {confirmedOrder
-                ? lang === 'km'
-                  ? 'វិក្កយបត្របញ្ជាក់ការបញ្ជាទិញ'
-                  : 'Order Submitted Receipt'
+                ? verifiedPayment
+                  ? lang === 'km'
+                    ? 'វិក្កយបត្របង់ប្រាក់ជោគជ័យ'
+                    : 'Official Paid Receipt'
+                  : lang === 'km'
+                    ? 'រង់ចាំពិនិត្យការទូទាត់ (Pending)'
+                    : 'Pending Payment Verification'
                 : lang === 'km'
                   ? 'ស្កេន KHQR ដើម្បីទូទាត់ប្រាក់'
                   : 'Scan KHQR to Complete Payment'}
@@ -428,27 +634,150 @@ export function CheckoutModal({
           </button>
         </div>
 
-        {confirmedOrder ? (
+        {confirmedOrder && verifiedPayment ? (
+          /* OFFICIAL GREEN PAID RECEIPT — UNLOCKED ONLY AFTER BAKONG VERIFIES PAYMENT */
+          <div className="p-6 space-y-5">
+            <div className="text-center space-y-2.5 py-1">
+              <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/15">
+                <CheckCircle2 className="w-9 h-9 text-emerald-400" />
+              </div>
+              <h3 className="text-xl font-extrabold text-white">
+                {lang === 'km' ? 'បង់ប្រាក់ជោគជ័យ 100%!' : 'Payment Verified!'}
+              </h3>
+              <p className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {lang === 'km'
+                    ? 'បញ្ជាក់លុយចូលស្វ័យប្រវត្តិដោយប្រព័ន្ធ Bakong'
+                    : 'Automatically verified via Bakong Network'}
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#090710] border border-emerald-400/30 p-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <span className="text-slate-400">{lang === 'km' ? 'ស្ថានភាព' : 'Status'}</span>
+                <span className="text-xs font-bold text-emerald-400">
+                  {lang === 'km' ? '✅ បានទូទាត់រួចរាល់ (PAID)' : '✅ PAID · VERIFIED'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'លេខកូដវិក្កយបត្រ' : 'Order ID'}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(confirmedOrder.id, 'receipt-id')}
+                  className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#22d3ee] cursor-pointer"
+                >
+                  <span>{confirmedOrder.id}</span>
+                  {copiedField === 'receipt-id' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'ផលិតផល' : 'Item'}</span>
+                <span className="font-semibold text-white text-right">{confirmedOrder.title}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'គណនីហ្គេម' : 'Account'}</span>
+                <span className="font-mono-num text-slate-200 text-right">
+                  {confirmedOrder.accountInfo}
+                </span>
+              </div>
+              {verifiedPayment.txHash && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{lang === 'km' ? 'លេខយោង Bakong' : 'Bakong Ref'}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(verifiedPayment.txHash, 'tx-hash')}
+                    className="inline-flex items-center gap-1.5 font-mono-num text-xs text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <span>{verifiedPayment.txHash.slice(0, 14)}...</span>
+                    {copiedField === 'tx-hash' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">{lang === 'km' ? 'ម៉ោងទូទាត់' : 'Paid Time'}</span>
+                <span className="text-xs text-slate-300 font-mono-num">
+                  {verifiedPayment.verifiedAtText}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
+                <span className="text-slate-400">{lang === 'km' ? 'ទឹកប្រាក់បានបង់' : 'Amount Paid'}</span>
+                <span className="font-mono-num text-base font-extrabold text-emerald-400">
+                  {formattedVerifiedAmount}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={handleDownloadOfficialReceipt}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>{lang === 'km' ? 'ទាញយកវិក្កយបត្រទុក (PNG)' : 'Download Official Receipt'}</span>
+              </button>
+
+              {buildTelegramHref(confirmedOrder, verifiedPayment) && (
+                <a
+                  href={buildTelegramHref(confirmedOrder, verifiedPayment) || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
+                >
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {lang === 'km'
+                      ? `ផ្ញើវិក្កយបត្រទៅ Telegram Admin (${ownerQr.telegram})`
+                      : `Message Admin on Telegram (${ownerQr.telegram})`}
+                  </span>
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-white/10 hover:bg-white/15 cursor-pointer"
+              >
+                {lang === 'km' ? 'រួចរាល់ — ត្រឡប់ទៅហាងវិញ' : 'Done — Return to Store'}
+              </button>
+            </div>
+          </div>
+        ) : confirmedOrder ? (
+          /* PENDING VERIFICATION FALLBACK — WHEN MANUAL CHECK IS NEEDED */
           <div className="p-6 space-y-6">
             <div className="text-center space-y-3 py-2">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+              <div className="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/40 flex items-center justify-center mx-auto">
+                <Clock className="w-8 h-8 text-amber-300" />
               </div>
               <h3 className="text-xl font-bold text-white">
-                {lang === 'km' ? 'បានផ្ញើការបញ្ជាទិញទៅកាន់ហាងរួចរាល់!' : 'Order Sent to NZ STORE!'}
+                {lang === 'km'
+                  ? 'កំពុងរង់ចាំពិនិត្យលុយចូល ABA'
+                  : 'Waiting for ABA Payment Verification'}
               </h3>
               <p className="text-sm text-slate-300 leading-[1.7] max-w-sm mx-auto">
-                {confirmedOrder.type === 'topup'
-                  ? lang === 'km'
-                    ? 'ម្ចាស់ហាងកំពុងពិនិត្យការទូទាត់ និងបញ្ចូលពេជ្រចូលគណនីអ្នកក្នុង ១ – ៣ នាទី។'
-                    : 'The store owner is reviewing your payment and will top up your account in 1–3 minutes.'
-                  : lang === 'km'
-                    ? 'យើងបានទទួលការបញ្ជាទិញទំនិញរបស់អ្នកហើយ ហើយនឹងទាក់ទងដើម្បីដឹកជញ្ជូនភ្លាមៗ។'
-                    : 'We have received your order and will contact you shortly for delivery.'}
+                {lang === 'km'
+                  ? 'សំណើនេះមិនទាន់បានបញ្ជាក់ថាបង់ប្រាក់រួចទេ។ សូមផ្ញើរូបវិក្កយបត្រ ABA ទៅ Telegram ខាងក្រោម ដើម្បីឱ្យម្ចាស់ហាងពិនិត្យលុយចូល និងបញ្ចូលជូនភ្លាមៗ!'
+                  : 'This order is NOT confirmed paid yet. Please send your ABA payment slip screenshot on Telegram below so Admin can verify and deliver.'}
               </p>
             </div>
 
             <div className="rounded-xl bg-[#090710] border border-white/10 p-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                <span className="text-slate-400">{lang === 'km' ? 'ស្ថានភាព' : 'Status'}</span>
+                <span className="text-xs font-bold text-amber-300">
+                  {lang === 'km' ? '⏳ រង់ចាំពិនិត្យលុយចូល ABA' : '⏳ Pending ABA Check'}
+                </span>
+              </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">{lang === 'km' ? 'លេខកូដបញ្ជាទិញ' : 'Order ID'}</span>
                 <button
@@ -483,7 +812,7 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              {buildTelegramHref(confirmedOrder) && (
+              {buildTelegramHref(confirmedOrder, null) && (
                 <>
                   <p className="text-xs text-cyan-100/95 leading-[1.7] bg-[#22d3ee]/10 border border-[#22d3ee]/25 rounded-xl px-3.5 py-2.5 text-center">
                     {lang === 'km'
@@ -491,7 +820,7 @@ export function CheckoutModal({
                       : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button below — it auto-fills to Admin, just hit Send for instant top-up ✅'}
                   </p>
                   <a
-                    href={buildTelegramHref(confirmedOrder) || '#'}
+                    href={buildTelegramHref(confirmedOrder, null) || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
@@ -515,6 +844,7 @@ export function CheckoutModal({
             </div>
           </div>
         ) : (
+          /* KHQR SCAN & VERIFY SCREEN */
           <div className="p-6 space-y-5">
             <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#090710] border border-white/10">
               <div className="min-w-0">
@@ -624,26 +954,102 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 bg-[#120e22]/95 backdrop-blur-md border-t border-white/10 space-y-2">
-              <p className="text-[11px] text-amber-300 text-center font-medium">
-                {lang === 'km'
-                  ? 'បន្ទាប់ពីស្កេនបង់ប្រាក់ក្នុង ABA រួច សូមចុចប៊ូតុងខាងក្រោមដើម្បីបញ្ជាក់!'
-                  : 'After scanning and paying in ABA, tap the button below to confirm!'}
-              </p>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirm}
-                className="w-full min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#ff1e8a]/25"
-              >
-                {submitting
-                  ? lang === 'km'
-                    ? 'កំពុងបញ្ជាក់ការទូទាត់...'
-                    : 'Confirming Payment...'
-                  : lang === 'km'
-                    ? 'ខ្ញុំបានបង់ប្រាក់រួចរាល់ — បញ្ជាក់ការទូទាត់'
-                    : 'I Have Paid — Confirm Payment'}
-              </button>
+            <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 bg-[#120e22]/95 backdrop-blur-md border-t border-white/10 space-y-2.5">
+              {verifyNotice && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-500/12 border border-rose-400/40 px-3 py-2.5 text-xs text-rose-200 leading-[1.6]">
+                  <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{verifyNotice}</span>
+                </div>
+              )}
+
+              {confirmStep ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-xs text-amber-200 leading-[1.6]">
+                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `តើអ្នកពិតជាបានស្កេនផ្ទេរប្រាក់ ${formatUsd(checkout.totalUsd)} ចូល ABA រួចរាល់ហើយមែនទេ? (បើមិនទាន់បង់លុយ ហាងនឹងមិនបញ្ចូលពេជ្រជូនទេ)`
+                        : `Have you already transferred ${formatUsd(checkout.totalUsd)} via ABA? Unpaid orders will not be delivered.`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setConfirmStep(false)}
+                      className="min-h-11 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer"
+                    >
+                      {lang === 'km' ? 'មិនទាន់បានបង់' : 'Not Paid Yet'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleManualPendingConfirm}
+                      className="min-h-11 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#ff1e8a]/25"
+                    >
+                      {submitting
+                        ? lang === 'km'
+                          ? 'កំពុងផ្ញើ...'
+                          : 'Sending...'
+                        : lang === 'km'
+                          ? 'បាទ/ចាស បានបង់ហើយ'
+                          : 'Yes, I Paid'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="text-[11px] text-amber-300 text-center font-medium">
+                    {lang === 'km'
+                      ? 'វិក្កយបត្រនឹងចេញឱ្យភ្លាមៗ បន្ទាប់ពីបងស្កេនបង់ប្រាក់រួចរាល់!'
+                      : 'Your official receipt unlocks automatically once payment is confirmed!'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={checkingBakong || cooldownSec > 0}
+                    onClick={handleVerifyPayment}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-60 shadow-lg shadow-[#ff1e8a]/25"
+                  >
+                    {checkingBakong ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span>
+                          {lang === 'km'
+                            ? 'កំពុងពិនិត្យលុយចូល ABA / Bakong...'
+                            : 'Checking Bakong Payment...'}
+                        </span>
+                      </>
+                    ) : cooldownSec > 0 ? (
+                      <>
+                        <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {lang === 'km'
+                            ? `រង់ចាំ ${cooldownSec} វិនាទី ដើម្បីពិនិត្យម្តងទៀត`
+                            : `Wait ${cooldownSec}s to check again`}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {lang === 'km'
+                          ? 'ខ្ញុំបានស្កេនបង់ប្រាក់រួចហើយ — ពិនិត្យលុយចូល'
+                          : 'I Have Paid — Verify & Get Receipt'}
+                      </span>
+                    )}
+                  </button>
+
+                  {failedChecks >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmStep(true)}
+                      className="w-full text-center text-[11px] font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2 pt-1 cursor-pointer"
+                    >
+                      {lang === 'km'
+                        ? 'បានផ្ទេរតាមលេខគណនីរួចហើយ? ផ្ញើវិក្កយបត្រ ABA ទៅ Telegram Admin'
+                        : 'Transferred via account number? Send ABA slip to Admin'}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
         )}
