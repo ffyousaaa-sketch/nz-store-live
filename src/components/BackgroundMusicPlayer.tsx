@@ -3,119 +3,157 @@ import { Music, Volume2, VolumeX } from 'lucide-react';
 import { Lang } from '../data/storeData';
 
 const STORE_BGM_URL = 'https://files.catbox.moe/q827b0.mp4';
-const BGM_MUTED_KEY = 'nz_store_bgm_muted';
 
 interface BackgroundMusicPlayerProps {
   lang: Lang;
 }
 
 export function BackgroundMusicPlayer({ lang }: BackgroundMusicPlayerProps) {
-  const mediaRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [hasError, setHasError] = useState(false);
-  const userPausedRef = useRef<boolean>(false);
+  // Session-only mute flag so every fresh visit always starts with music enabled
+  const sessionMutedRef = useRef<boolean>(false);
 
-  // Restore saved mute preference
-  useEffect(() => {
+  const tryPlay = useCallback(async (): Promise<boolean> => {
+    const el = audioRef.current;
+    if (!el || sessionMutedRef.current || document.hidden) return false;
     try {
-      userPausedRef.current = localStorage.getItem(BGM_MUTED_KEY) === '1';
-    } catch {
-      userPausedRef.current = false;
-    }
-  }, []);
-
-  const startPlayback = useCallback(async () => {
-    const el = mediaRef.current;
-    if (!el || userPausedRef.current) return;
-    try {
-      el.volume = 0.45;
+      el.volume = 0.5;
       el.muted = false;
-      await el.play();
+      el.loop = true;
+      if (el.paused) {
+        await el.play();
+      }
       setIsPlaying(true);
-      setHasError(false);
+      return true;
     } catch {
-      // Autoplay blocked by browser until user taps the screen
       setIsPlaying(false);
+      return false;
     }
   }, []);
 
-  // Try autoplay on load, and seamlessly unlock playback on the visitor's first tap/click
   useEffect(() => {
-    if (userPausedRef.current) return;
+    // 1. Attempt immediate autoplay on every page entry
+    void tryPlay();
 
-    void startPlayback();
-
-    const handleFirstInteraction = () => {
-      if (userPausedRef.current) {
-        cleanup();
-        return;
-      }
-      void startPlayback().then(() => {
-        if (mediaRef.current && !mediaRef.current.paused) {
-          cleanup();
+    // 2. If browser blocks initial sound before first gesture, unlock on the very first touch/click/key
+    const handleUnlockGesture = () => {
+      if (sessionMutedRef.current || document.hidden) return;
+      void tryPlay().then((started) => {
+        if (started) {
+          removeGestureListeners();
         }
       });
     };
 
-    const cleanup = () => {
-      document.removeEventListener('pointerdown', handleFirstInteraction, true);
-      document.removeEventListener('keydown', handleFirstInteraction, true);
+    const removeGestureListeners = () => {
+      window.removeEventListener('touchstart', handleUnlockGesture, true);
+      window.removeEventListener('touchend', handleUnlockGesture, true);
+      window.removeEventListener('pointerdown', handleUnlockGesture, true);
+      window.removeEventListener('click', handleUnlockGesture, true);
+      window.removeEventListener('keydown', handleUnlockGesture, true);
     };
 
-    document.addEventListener('pointerdown', handleFirstInteraction, true);
-    document.addEventListener('keydown', handleFirstInteraction, true);
+    const addGestureListeners = () => {
+      window.addEventListener('touchstart', handleUnlockGesture, { capture: true, passive: true });
+      window.addEventListener('touchend', handleUnlockGesture, { capture: true, passive: true });
+      window.addEventListener('pointerdown', handleUnlockGesture, { capture: true, passive: true });
+      window.addEventListener('click', handleUnlockGesture, true);
+      window.addEventListener('keydown', handleUnlockGesture, true);
+    };
 
-    return cleanup;
-  }, [startPlayback]);
+    addGestureListeners();
+
+    // 3. Pause immediately when leaving the website/tab, and resume automatically upon returning
+    const handleVisibilityChange = () => {
+      const el = audioRef.current;
+      if (!el) return;
+      if (document.hidden) {
+        el.pause();
+        setIsPlaying(false);
+      } else if (!sessionMutedRef.current) {
+        void tryPlay().then((started) => {
+          if (!started) {
+            addGestureListeners();
+          }
+        });
+      }
+    };
+
+    const handleLeavePage = () => {
+      const el = audioRef.current;
+      if (el) {
+        el.pause();
+      }
+      setIsPlaying(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handleLeavePage);
+    window.addEventListener('beforeunload', handleLeavePage);
+
+    return () => {
+      removeGestureListeners();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handleLeavePage);
+      window.removeEventListener('beforeunload', handleLeavePage);
+      const el = audioRef.current;
+      if (el) {
+        el.pause();
+      }
+    };
+  }, [tryPlay]);
 
   const handleToggle = async (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    const el = mediaRef.current;
+    const el = audioRef.current;
     if (!el) return;
 
     if (!el.paused) {
+      sessionMutedRef.current = true;
       el.pause();
-      userPausedRef.current = true;
       setIsPlaying(false);
-      try {
-        localStorage.setItem(BGM_MUTED_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
     } else {
-      userPausedRef.current = false;
+      sessionMutedRef.current = false;
       try {
-        localStorage.removeItem(BGM_MUTED_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-      try {
-        el.volume = 0.45;
+        el.volume = 0.5;
         el.muted = false;
+        el.loop = true;
         await el.play();
         setIsPlaying(true);
-        setHasError(false);
       } catch {
-        setHasError(true);
-        setIsPlaying(false);
+        // Reload source once if the network connection stalled
+        el.load();
+        try {
+          await el.play();
+          setIsPlaying(true);
+        } catch {
+          setIsPlaying(false);
+        }
       }
     }
   };
 
-  if (hasError) return null;
+  const handleEnded = () => {
+    const el = audioRef.current;
+    if (!el || sessionMutedRef.current || document.hidden) return;
+    el.currentTime = 0;
+    void el.play().catch(() => {
+      setIsPlaying(false);
+    });
+  };
 
   return (
     <>
-      <video
-        ref={mediaRef}
+      <audio
+        ref={audioRef}
         src={STORE_BGM_URL}
         loop
-        playsInline
-        preload="metadata"
+        autoPlay
+        preload="auto"
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onError={() => setHasError(true)}
-        className="hidden"
+        onEnded={handleEnded}
         aria-hidden="true"
       />
 
