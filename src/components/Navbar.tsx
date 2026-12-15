@@ -25,6 +25,8 @@ export function Navbar({
     { id: 'freefire', label: 'Free Fire' },
     { id: 'mlbb', label: 'Mobile Legends' },
     { id: 'roblox', label: 'Roblox' },
+    { id: 'capcut', label: 'CapCut Pro' },
+    { id: 'hayday', label: 'Hay Day' },
     { id: 'shop', label: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop' },
   ];
 

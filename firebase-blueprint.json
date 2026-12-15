@@ -71,7 +71,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["freefire", "mlbb", "roblox"]
+          "enum": ["freefire", "mlbb", "roblox", "capcut", "hayday"]
         },
         "title": {
           "type": "string",

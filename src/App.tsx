@@ -68,6 +68,8 @@ const DEFAULT_PACKAGES_BY_GAME: Record<GameId, DiamondPackage[]> = {
   freefire: GAMES.freefire.packages,
   mlbb: GAMES.mlbb.packages,
   roblox: GAMES.roblox.packages,
+  capcut: GAMES.capcut.packages,
+  hayday: GAMES.hayday.packages,
 };
 
 export default function App() {
@@ -157,11 +159,20 @@ export default function App() {
           freefire: [],
           mlbb: [],
           roblox: [],
+          capcut: [],
+          hayday: [],
         };
         pkgSnap.docs.forEach((docSnap) => {
           const d = docSnap.data();
           const gId = d.gameId as GameId;
-          if (gId !== 'freefire' && gId !== 'mlbb' && gId !== 'roblox') return;
+          if (
+            gId !== 'freefire' &&
+            gId !== 'mlbb' &&
+            gId !== 'roblox' &&
+            gId !== 'capcut' &&
+            gId !== 'hayday'
+          )
+            return;
           if (d.active === false) return;
           grouped[gId].push({
             id: docSnap.id,
@@ -169,9 +180,20 @@ export default function App() {
             bonus: d.bonus ? String(d.bonus) : undefined,
             priceUsd: Number(d.priceUsd || 0),
             tag:
-              d.tagKm || d.tagEn
-                ? { km: String(d.tagKm || d.tagEn), en: String(d.tagEn || d.tagKm) }
-                : undefined,
+              gId === 'roblox'
+                ? { km: 'កញ្ចប់លក់ដាច់ខ្លាំង', en: 'Best Seller' }
+                : d.tagKm || d.tagEn
+                  ? {
+                      km:
+                        String(d.tagKm || d.tagEn).trim() === 'ពេញនិយម'
+                          ? 'កញ្ចប់លក់ដាច់ខ្លាំង'
+                          : String(d.tagKm || d.tagEn),
+                      en:
+                        String(d.tagEn || d.tagKm).trim() === 'Popular'
+                          ? 'Best Seller'
+                          : String(d.tagEn || d.tagKm),
+                    }
+                  : undefined,
             active: d.active !== false,
             sortOrder: Number(d.sortOrder ?? 999),
           });
@@ -190,6 +212,14 @@ export default function App() {
             grouped.roblox.length > 0
               ? grouped.roblox.sort((a, b) => a.sortOrder - b.sortOrder)
               : GAMES.roblox.packages,
+          capcut:
+            grouped.capcut.length > 0
+              ? grouped.capcut.sort((a, b) => a.sortOrder - b.sortOrder)
+              : GAMES.capcut.packages,
+          hayday:
+            grouped.hayday.length > 0
+              ? grouped.hayday.sort((a, b) => a.sortOrder - b.sortOrder)
+              : GAMES.hayday.packages,
         });
       }
     } catch (err) {
@@ -643,14 +673,24 @@ export default function App() {
         {/* Storefront Hero Section */}
         <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 space-y-6">
           {/* Sub-header Utility Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="text-xs sm:text-sm text-slate-300 font-medium">
-              {lang === 'km'
-                ? 'ហាងលក់ពេជ្រហ្គេមអនឡាញ ២៤/៧ · បញ្ចូលរហ័ស · ទូទាត់ KHQR ផ្ទាល់'
-                : '24/7 Cambodia Game Top-Up & Online Store · Instant KHQR Delivery'}
-            </p>
+          <div className="space-y-3">
+            <div className="store-marquee-wrap w-full rounded-xl bg-[#120e22]/90 border border-white/10 py-2.5 px-2">
+              <div className="store-marquee-track">
+                {[0, 1].map((dupIdx) => (
+                  <span
+                    key={dupIdx}
+                    aria-hidden={dupIdx === 1}
+                    className="inline-flex items-center whitespace-nowrap pr-14 text-xs sm:text-sm font-medium text-cyan-100"
+                  >
+                    {lang === 'km'
+                      ? 'ហាងលក់ពេជ្រហ្គេមបើកលក់ចាប់ពីម៉ោង 9 ព្រឹក ដល់ម៉ោង 11 យប់ ដាក់ដោយក្រុមការងារ ធានាជូនសុវត្ថិភាព មានបញ្ហាដោះស្រាយជូន បញ្ចូលរហ័ស តម្លៃសមរម្យ · ទូទាត់ KHQR ផ្ទាល់ · បន្ទាប់ពីទូទាត់រួច Bot នឹងនាំអ្នកទៅ Telegram ក្រុមការងារផ្ទាល់ គ្រាន់ដល់ Telegram ចុច Send ទៅក្រុមការងារនឹងធ្វើការដាក់ជូន រួចរាល់នឹងចេញ ✅✅✅ បញ្ជាក់ថាបានដាក់ជូនរួចរាល់'
+                      : 'Open daily 9:00 AM – 11:00 PM · Handled by our team with guaranteed safety & issue support · Fast top-up at fair prices · Direct KHQR Payment · After paying, our Bot directs you to our Telegram team — just tap Send and we will top up your order, marked ✅✅✅ once completed'}
+                  </span>
+                ))}
+              </div>
+            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {isAdmin && (
                 <button
                   type="button"
@@ -746,9 +786,17 @@ export default function App() {
                       : 'Online Shop Currently Out of Stock'
                     : activeTab === 'roblox' && lang === 'km'
                       ? 'បញ្ចូល Robux Send និងកាត Roblox រហ័ស តម្លៃសមរម្យ'
-                      : lang === 'km'
-                        ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
-                        : `Instant ${currentGame.currencyName.en} Top-Up`}
+                      : activeTab === 'capcut'
+                        ? lang === 'km'
+                          ? 'លក់គណនី CapCut Pro តម្លៃសមរម្យ ធានាជូន 100%'
+                          : 'CapCut Pro Premium Accounts · Fast & Guaranteed'
+                        : activeTab === 'hayday'
+                          ? lang === 'km'
+                            ? 'លក់ពេជ្រ និង Item Hay Day តម្លៃសមរម្យ ធានាសុវត្ថិភាព'
+                            : 'Hay Day Diamonds & Items · Safe & Fair Prices'
+                          : lang === 'km'
+                            ? `បញ្ចូល${currentGame.currencyName.km} រហ័ស និងតម្លៃសមរម្យ`
+                            : `Instant ${currentGame.currencyName.en} Top-Up`}
                 </h1>
               </div>
               {activeTab === 'roblox' && (
@@ -758,7 +806,14 @@ export default function App() {
                     : '⚠️ Notice: Accounts with Unchecked status, Kid restriction, Select lock, or full Limit cannot receive Robux. Thank you 🙏🥰'}
                 </p>
               )}
-              <p className="text-xs sm:text-sm text-cyan-100/90 leading-[1.75] bg-[#22d3ee]/10 border border-[#22d3ee]/25 rounded-xl px-3.5 py-2.5">
+              {activeTab === 'hayday' && (
+                <p className="text-xs sm:text-sm font-semibold text-amber-200 leading-[1.75] bg-amber-500/15 border border-amber-400/35 rounded-xl px-3.5 py-2.5">
+                  {lang === 'km'
+                    ? '⚠️ បញ្ជាក់៖ ត្រូវការ Login ចូលអាខោនផ្ទាល់ដាក់បង ការដាក់អាចយូរជាងទំនិញផ្សេងៗ 3-10 នាទី តាមការឆ្លើយតបរបស់អ្នក 🙏🥰'
+                    : '⚠️ Notice: Direct account login is required for delivery. Processing may take 3–10 mins (longer than other items) depending on your response 🙏🥰'}
+                </p>
+              )}
+              <p className="text-[13px] sm:text-sm font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3">
                 {lang === 'km'
                   ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
                   : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button — it will auto-fill your order to Admin, just tap Send and our team will top up immediately ✅'}
@@ -766,8 +821,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* 4-Card Interactive Category Switcher */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          {/* 6-Card Interactive Category Switcher */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
             {(
               [
                 {
@@ -792,6 +847,20 @@ export default function App() {
                   avatarClass: GAME_AVATAR_CLASS.roblox,
                 },
                 {
+                  id: 'capcut' as ActiveTab,
+                  title: 'CapCut Pro',
+                  sub: lang === 'km' ? 'គណនី Pro ធានាពេញ' : 'Pro Account',
+                  avatar: GAME_AVATARS.capcut,
+                  avatarClass: GAME_AVATAR_CLASS.capcut,
+                },
+                {
+                  id: 'hayday' as ActiveTab,
+                  title: 'Hay Day',
+                  sub: lang === 'km' ? 'ពេជ្រ & Item' : 'Diamonds & Items',
+                  avatar: GAME_AVATARS.hayday,
+                  avatarClass: GAME_AVATAR_CLASS.hayday,
+                },
+                {
                   id: 'shop' as ActiveTab,
                   title: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop',
                   sub: lang === 'km' ? 'មិនទាន់មានស្តុក' : 'Out of Stock',
@@ -806,7 +875,7 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => handleSelectTab(id)}
-                  className={`flex items-center gap-2.5 sm:gap-3.5 p-2.5 sm:p-4 rounded-2xl text-left border transition-all cursor-pointer ${
+                  className={`flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
                     active
                       ? 'border-[#ff1e8a] bg-gradient-to-br from-[#ff1e8a]/20 via-[#18122b] to-[#22d3ee]/10 shadow-lg shadow-[#ff1e8a]/15'
                       : 'border-white/10 bg-[#141026]/85 hover:border-white/25 hover:bg-[#191430]'
@@ -827,7 +896,7 @@ export default function App() {
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] sm:text-[15px] font-bold text-white leading-tight">
+                    <p className="text-[13px] sm:text-[14px] font-bold text-white leading-tight">
                       {title}
                     </p>
                     <p className="text-[11px] sm:text-xs text-slate-400 leading-snug mt-0.5">
@@ -869,8 +938,18 @@ export default function App() {
                         ? `01. បញ្ចូលព័ត៌មានគណនី ${currentGame.name}`
                         : `01. Enter ${currentGame.name} Account Details`}
                     </h2>
-                    <span className="text-xs text-slate-400">
-                      {lang === 'km' ? 'មិនត្រូវការលេខសម្ងាត់' : 'No password needed'}
+                    <span
+                      className={`text-xs ${
+                        currentGame.id === 'hayday' ? 'text-amber-300 font-semibold' : 'text-slate-400'
+                      }`}
+                    >
+                      {currentGame.id === 'hayday'
+                        ? lang === 'km'
+                          ? 'ត្រូវការ Login អាខោនផ្ទាល់'
+                          : 'Direct account login required'
+                        : lang === 'km'
+                          ? 'មិនត្រូវការលេខសម្ងាត់'
+                          : 'No password needed'}
                     </span>
                   </div>
 
@@ -880,11 +959,19 @@ export default function App() {
                         htmlFor="player-id-input"
                         className="block text-xs font-semibold text-slate-300 mb-1.5"
                       >
-                        {currentGame.isUsername
+                        {currentGame.id === 'capcut'
                           ? lang === 'km'
-                            ? 'ឈ្មោះគណនី Roblox'
-                            : 'Roblox Username'
-                          : 'Player UID'}
+                            ? 'Telegram ឬ Email សម្រាប់ទទួលគណនី'
+                            : 'Telegram or Email for Delivery'
+                          : currentGame.id === 'hayday'
+                            ? lang === 'km'
+                              ? 'Supercell ID (Email) ឬ Farm Tag'
+                              : 'Supercell ID (Email) or Farm Tag'
+                            : currentGame.isUsername
+                              ? lang === 'km'
+                                ? 'ឈ្មោះគណនី Roblox'
+                                : 'Roblox Username'
+                              : 'Player UID'}
                       </label>
                       <input
                         id="player-id-input"
@@ -936,8 +1023,6 @@ export default function App() {
                           className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-[#090710] border border-white/15 text-sm text-white focus:outline-none focus:border-[#22d3ee]"
                         >
                           <option value="SG / KH">Singapore / Cambodia</option>
-                          <option value="TH">Thailand</option>
-                          <option value="Global">Global</option>
                         </select>
                       </div>
                     )}
@@ -979,6 +1064,20 @@ export default function App() {
                     </p>
                   )}
 
+                  {currentGame.id === 'capcut' && (
+                    <p className="text-xs font-medium text-cyan-100 leading-[1.65] bg-[#22d3ee]/10 border border-[#22d3ee]/30 rounded-xl px-3.5 py-2.5">
+                      {currentGame.helperText[lang]}
+                    </p>
+                  )}
+
+                  {currentGame.id === 'hayday' && (
+                    <p className="text-xs font-semibold text-amber-200 leading-[1.7] bg-amber-500/15 border border-amber-400/35 rounded-xl px-3.5 py-2.5">
+                      {lang === 'km'
+                        ? '⚠️ បញ្ជាក់៖ ត្រូវការ Login ចូលអាខោនផ្ទាល់ដាក់បង ការដាក់អាចយូរជាងទំនិញផ្សេងៗ 3-10 នាទី តាមការឆ្លើយតបរបស់អ្នក 🙏🥰'
+                        : '⚠️ Notice: Direct account login is required for delivery. Processing may take 3–10 mins (longer than other items) depending on your response 🙏🥰'}
+                    </p>
+                  )}
+
                   {accountError && (
                     <p role="alert" className="text-xs font-medium text-rose-400">
                       {accountError}
@@ -1009,9 +1108,17 @@ export default function App() {
                         ? lang === 'km'
                           ? '02. ជ្រើសរើសកញ្ចប់ Robux Send'
                           : '02. Select Robux Send Package'
-                        : lang === 'km'
-                          ? '02. ជ្រើសរើសកញ្ចប់បញ្ចូល'
-                          : '02. Select Top-Up Package'}
+                        : currentGame.id === 'capcut'
+                          ? lang === 'km'
+                            ? '02. ជ្រើសរើសកញ្ចប់ CapCut Pro'
+                            : '02. Select CapCut Pro Plan'
+                          : currentGame.id === 'hayday'
+                            ? lang === 'km'
+                              ? '02. ជ្រើសរើសកញ្ចប់ ពេជ្រ & Item Hay Day'
+                              : '02. Select Hay Day Diamonds & Items'
+                            : lang === 'km'
+                              ? '02. ជ្រើសរើសកញ្ចប់បញ្ចូល'
+                              : '02. Select Top-Up Package'}
                     </h2>
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-slate-400 font-mono-num">
@@ -1043,7 +1150,7 @@ export default function App() {
                               : 'bg-[#0f0b1f] border-white/10 hover:border-white/25 hover:-translate-y-0.5'
                           }`}
                         >
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 min-w-0">
                             <div className="flex items-center justify-between gap-2">
                               {currentGame.id === 'roblox' ? (
                                 <svg
@@ -1069,6 +1176,62 @@ export default function App() {
                                     fill="currentColor"
                                   />
                                 </svg>
+                              ) : currentGame.id === 'capcut' ? (
+                                <svg
+                                  viewBox="0 0 24 24"
+                                  className={`w-4.5 h-4.5 shrink-0 ${
+                                    isSelected ? 'text-[#22d3ee]' : 'text-white'
+                                  }`}
+                                  fill="none"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M4.5 7.5L19.5 16.5M19.5 7.5L4.5 16.5"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                  />
+                                  <path
+                                    d="M4.5 7.5V6C4.5 5.2 5.2 4.5 6 4.5H14.5C15.3 4.5 16 5.2 16 6V7"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                  />
+                                  <path
+                                    d="M4.5 16.5V18C4.5 18.8 5.2 19.5 6 19.5H14.5C15.3 19.5 16 18.8 16 18V17"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
+                              ) : currentGame.id === 'hayday' && /farm\s*path/i.test(pkg.title) ? (
+                                <div className="w-9 h-9 rounded-lg overflow-hidden bg-[#fef3c7] ring-1 ring-amber-200/45 shrink-0 shadow-sm">
+                                  <img
+                                    src="/assets/aistudio/Screenshot_20261215_191905_Chrome_082ce86a.jpg"
+                                    alt={pkg.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-center scale-[1.28] origin-[47%_53%]"
+                                  />
+                                </div>
+                              ) : currentGame.id === 'hayday' && /(titch|ditch)/i.test(pkg.title) ? (
+                                <div className="w-9 h-9 rounded-lg overflow-hidden bg-[#fef3c7] ring-1 ring-amber-200/45 shrink-0 shadow-sm">
+                                  <img
+                                    src="/assets/aistudio/Screenshot_20261215_191838_Chrome_4edba44e.jpg"
+                                    alt={pkg.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-center scale-[1.28] origin-[51%_53%]"
+                                  />
+                                </div>
+                              ) : currentGame.id === 'hayday' &&
+                                /\b50\s*diamonds?\b/i.test(pkg.title) ? (
+                                <div className="w-12 h-10 rounded-lg overflow-hidden bg-[#fee8ae] ring-1 ring-amber-200/45 shrink-0 shadow-sm">
+                                  <img
+                                    src="/assets/aistudio/Screenshot_20261215_192739_Chrome_21e1b2da.jpg"
+                                    alt={pkg.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-center"
+                                  />
+                                </div>
                               ) : (
                                 <Gem
                                   className={`w-4 h-4 shrink-0 ${
@@ -1077,17 +1240,23 @@ export default function App() {
                                   aria-hidden="true"
                                 />
                               )}
-                              {pkg.tag && (
-                                <span className="text-[11px] font-semibold text-[#ff5ca8]">
-                                  {pkg.tag[lang]}
+                              {(currentGame.id === 'roblox' || pkg.tag) && (
+                                <span className="text-[10px] sm:text-[11px] font-semibold text-[#ff5ca8] text-right leading-tight">
+                                  {currentGame.id === 'roblox'
+                                    ? lang === 'km'
+                                      ? 'កញ្ចប់លក់ដាច់ខ្លាំង'
+                                      : 'Best Seller'
+                                    : pkg.tag?.[lang]}
                                 </span>
                               )}
                             </div>
-                            <p className="text-sm font-bold text-white leading-snug">
+                            <p className="text-sm font-bold text-white leading-snug break-words">
                               {pkg.title}
                             </p>
                             {pkg.bonus && (
-                              <p className="text-xs text-slate-400">{pkg.bonus}</p>
+                              <p className="text-xs text-slate-400 break-words leading-relaxed">
+                                {pkg.bonus}
+                              </p>
                             )}
                           </div>
 
@@ -1102,6 +1271,53 @@ export default function App() {
                         </button>
                       );
                     })}
+
+                    {currentGame.id === 'hayday' && (
+                      <div className="rounded-xl p-4 border-2 border-[#ff4da6]/75 bg-gradient-to-br from-[#ff1e8a]/15 via-[#18102b] to-[#ff4da6]/10 shadow-[0_0_20px_rgba(255,30,138,0.18)] flex flex-col justify-between gap-3 overflow-hidden min-w-0">
+                        <div className="space-y-2.5 min-w-0">
+                          <div className="store-marquee-wrap w-full rounded-lg bg-[#0f0b1f]/90 border border-[#ff4da6]/50 py-1.5 px-1">
+                            <div className="store-marquee-track-fast">
+                              {[0, 1].map((dupIdx) => (
+                                <span
+                                  key={dupIdx}
+                                  aria-hidden={dupIdx === 1}
+                                  className="inline-flex items-center whitespace-nowrap pr-8 text-xs font-extrabold text-[#ff70b8]"
+                                >
+                                  {lang === 'km'
+                                    ? '✨ item ផ្សេងៗនឹងមកដល់ឆាប់ៗនេះ · ទាក់ទងមកក្រុមការងារពួកយើងបាន ប្រសិនបើអ្នកចង់បាន item ផ្សេងៗទៀត ដោយសារតែពួកយើងមិនទាន់ដាក់វានៅក្នុង Website អស់ 😋'
+                                    : '✨ More items coming soon · Contact our team if you need other Hay Day items not yet listed on the website 😋'}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <p className="text-sm font-extrabold text-[#ff70b8] leading-snug">
+                            {lang === 'km'
+                              ? 'item ផ្សេងៗនឹងមកដល់ឆាប់ៗនេះ'
+                              : 'More Items Coming Soon'}
+                          </p>
+                          <p className="text-xs font-medium text-pink-200 leading-relaxed break-words">
+                            {lang === 'km'
+                              ? 'ទាក់ទងមកក្រុមការងារពួកយើងបាន ប្រសិនបើអ្នកចង់បាន item ផ្សេងៗទៀត ដោយសារតែពួកយើងមិនទាន់ដាក់វានៅក្នុង Website អស់ 😋'
+                              : 'Contact our team anytime if you want other Hay Day items we haven’t listed on the website yet 😋'}
+                          </p>
+                        </div>
+
+                        {storeConfig.telegram && (
+                          <div className="pt-2.5 border-t border-[#ff4da6]/30">
+                            <a
+                              href={`https://t.me/${storeConfig.telegram.replace(/^@/, '').trim()}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors"
+                            >
+                              <span>{lang === 'km' ? 'ទាក់ទងក្រុមការងារ' : 'Contact Team'}</span>
+                              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

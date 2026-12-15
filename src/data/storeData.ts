@@ -1,5 +1,5 @@
 export type Lang = 'km' | 'en';
-export type GameId = 'freefire' | 'mlbb' | 'roblox';
+export type GameId = 'freefire' | 'mlbb' | 'roblox' | 'capcut' | 'hayday';
 export type ActiveTab = GameId | 'shop';
 export type PaymentMethodId = 'khqr' | 'aba' | 'acleda' | 'wing';
 
@@ -84,18 +84,24 @@ export const GAME_BANNERS: Record<GameId, string> = {
   freefire: STORE_HERO_BANNER,
   mlbb: STORE_HERO_BANNER,
   roblox: STORE_HERO_BANNER,
+  capcut: STORE_HERO_BANNER,
+  hayday: STORE_HERO_BANNER,
 };
 
 export const GAME_AVATARS: Record<GameId, string> = {
   freefire: '/assets/aistudio/Screenshot_20261214_164010_One_UI_Home_87ebbe06.jpg',
   mlbb: '/assets/aistudio/Screenshot_20261214_164028_One_UI_Home_056d0dc7.jpg',
   roblox: '/assets/aistudio/Screenshot_20261214_163936_One_UI_Home_684b2215.jpg',
+  capcut: '/assets/aistudio/Screenshot_20261215_185501_One_UI_Home_9a74e8c8.jpg',
+  hayday: '/assets/aistudio/IMG_20261215_185445_343_bb38268a.jpg',
 };
 
 export const GAME_AVATAR_CLASS: Record<GameId, string> = {
   freefire: 'w-full h-full object-cover object-center scale-[1.15]',
   mlbb: 'w-full h-full object-cover object-center scale-[1.16]',
   roblox: 'w-full h-full object-cover object-center scale-[1.2]',
+  capcut: 'w-full h-full object-cover object-top scale-[1.42] origin-[52%_55%]',
+  hayday: 'w-full h-full object-cover object-center',
 };
 
 export const GAMES: Record<GameId, GameConfig> = {
@@ -122,7 +128,7 @@ export const GAMES: Record<GameId, GameConfig> = {
         title: '530 Diamonds',
         bonus: '+53 Bonus',
         priceUsd: 5.1,
-        tag: { km: 'ពេញនិយម', en: 'Popular' },
+        tag: { km: 'កញ្ចប់លក់ដាច់ខ្លាំងបំផុត', en: 'Best Seller' },
       },
       { id: 'ff-1080', title: '1,080 Diamonds', bonus: '+108 Bonus', priceUsd: 10.0 },
       {
@@ -161,7 +167,7 @@ export const GAMES: Record<GameId, GameConfig> = {
         title: '257 Diamonds',
         bonus: '234 + 23 Bonus',
         priceUsd: 4.25,
-        tag: { km: 'ពេញនិយម', en: 'Popular' },
+        tag: { km: 'កញ្ចប់លក់ដាច់ខ្លាំងបំផុត', en: 'Best Seller' },
       },
       { id: 'ml-706', title: '706 Diamonds', bonus: '625 + 81 Bonus', priceUsd: 11.2 },
       { id: 'ml-1412', title: '1,412 Diamonds', bonus: '1,250 + 162 Bonus', priceUsd: 22.1 },
@@ -205,7 +211,7 @@ export const GAMES: Record<GameId, GameConfig> = {
         title: '800 Robux',
         bonus: 'Direct / Gamepass',
         priceUsd: 9.9,
-        tag: { km: 'ពេញនិយម', en: 'Popular' },
+        tag: { km: 'កញ្ចប់លក់ដាច់ខ្លាំងបំផុត', en: 'Best Seller' },
       },
       { id: 'rbx-1700', title: '1,700 Robux', bonus: 'Direct / Gamepass', priceUsd: 19.5 },
       { id: 'rbx-4500', title: '4,500 Robux', bonus: 'Direct / Gamepass', priceUsd: 48.0 },
@@ -217,6 +223,122 @@ export const GAMES: Record<GameId, GameConfig> = {
         tag: { km: 'កូដភ្លាមៗ', en: 'Instant Code' },
       },
       { id: 'rbx-gc25', title: 'Roblox Gift Card $25', bonus: 'Redeem Code ភ្លាមៗ', priceUsd: 24.9 },
+    ],
+  },
+  capcut: {
+    id: 'capcut',
+    name: 'CapCut Pro',
+    shortName: 'CapCut Pro',
+    currencyName: { km: 'គណនី CapCut Pro', en: 'CapCut Pro Account' },
+    deliveryTime: { km: 'ផ្ញើគណនីក្នុង 1-5 នាទី', en: 'Delivered in 1–5 mins' },
+    banner: GAME_BANNERS.capcut,
+    bannerAlt: 'សេវាកម្មលក់គណនី CapCut Pro របស់ SALECH STORE',
+    accentHex: '#22d3ee',
+    requiresZone: false,
+    isUsername: true,
+    idPlaceholder: {
+      km: 'បញ្ចូល Telegram (@username) ឬ Email',
+      en: 'Enter Telegram (@username) or Email',
+    },
+    helperText: {
+      km: 'គណនី CapCut Pro នឹងផ្ញើជូនតាម Telegram ក្នុងរង្វង់ 1-5 នាទី ក្រោយទូទាត់ប្រាក់រួចរាល់។',
+      en: 'Your CapCut Pro login details will be sent via Telegram within 1–5 mins after payment.',
+    },
+    packages: [
+      {
+        id: 'cc-7d',
+        title: 'CapCut Pro 7 Days',
+        bonus: 'ធានាពេញ ៧ ថ្ងៃ',
+        priceUsd: 0.99,
+      },
+      {
+        id: 'cc-1m-share',
+        title: 'CapCut Pro 1 Month',
+        bonus: 'គណនីរួម (Shared)',
+        priceUsd: 2.5,
+        tag: { km: 'កញ្ចប់លក់ដាច់ខ្លាំង', en: 'Best Seller' },
+      },
+      {
+        id: 'cc-1m-priv',
+        title: 'CapCut Pro 1 Month (Private)',
+        bonus: 'គណនីផ្ទាល់ខ្លួន',
+        priceUsd: 4.5,
+      },
+      {
+        id: 'cc-6m',
+        title: 'CapCut Pro 6 Months',
+        bonus: 'ធានាពេញ ៦ ខែ',
+        priceUsd: 14.5,
+      },
+      {
+        id: 'cc-1y',
+        title: 'CapCut Pro 1 Year',
+        bonus: 'ធានាពេញ ១ ឆ្នាំ',
+        priceUsd: 24.0,
+        tag: { km: 'ចំណេញខ្លាំង', en: 'Best Value' },
+      },
+    ],
+  },
+  hayday: {
+    id: 'hayday',
+    name: 'Hay Day',
+    shortName: 'Hay Day',
+    currencyName: { km: 'ពេជ្រ & Item Hay Day', en: 'Hay Day Diamonds & Items' },
+    deliveryTime: {
+      km: 'បញ្ចូល 3-10 នាទី (ត្រូវការ Login អាខោនផ្ទាល់)',
+      en: '3–10 mins (Direct Account Login)',
+    },
+    banner: GAME_BANNERS.hayday,
+    bannerAlt: 'សេវាកម្មលក់ពេជ្រ និង Item Hay Day របស់ SALECH STORE',
+    accentHex: '#facc15',
+    requiresZone: false,
+    isUsername: true,
+    idPlaceholder: {
+      km: 'បញ្ចូល Supercell ID (Email) ឬ Farm Tag (#...)',
+      en: 'Enter Supercell ID (Email) or Farm Tag (#...)',
+    },
+    helperText: {
+      km: 'ត្រូវការ Login ចូលអាខោនផ្ទាល់ដាក់បង ការដាក់អាចយូរជាងទំនិញផ្សេងៗ 3-10 នាទី តាមការឆ្លើយតបរបស់អ្នក។',
+      en: 'Direct account login is required. Delivery takes 3–10 mins depending on your response.',
+    },
+    packages: [
+      {
+        id: 'hd-130',
+        title: '130 Diamonds',
+        bonus: 'ពេជ្រ Hay Day',
+        priceUsd: 4.5,
+      },
+      {
+        id: 'hd-275',
+        title: '275 Diamonds',
+        bonus: 'ពេជ្រ Hay Day',
+        priceUsd: 8.9,
+        tag: { km: 'កញ្ចប់លក់ដាច់ខ្លាំង', en: 'Best Seller' },
+      },
+      {
+        id: 'hd-570',
+        title: '570 Diamonds',
+        bonus: 'ពេជ្រ Hay Day',
+        priceUsd: 17.5,
+      },
+      {
+        id: 'hd-farmpass',
+        title: 'Farm Pass Bundle',
+        bonus: 'Pass ពេញ ១ រដូវកាល',
+        priceUsd: 4.99,
+      },
+      {
+        id: 'hd-barn-items',
+        title: 'Barn Expansion Items',
+        bonus: 'Bolt / Plank / Tape',
+        priceUsd: 2.5,
+      },
+      {
+        id: 'hd-silo-land',
+        title: 'Silo & Land Items',
+        bonus: 'Nail / Screw / Deed / Mallet',
+        priceUsd: 2.5,
+      },
     ],
   },
 };
@@ -336,9 +458,14 @@ export function generateMockNickname(game: GameId, idValue: string): string {
     freefire: ['KH_Sniper', 'NZ_Pro', 'AngkorBooyah', 'MekongFire', 'VannakFF'],
     mlbb: ['Mythic_KH', 'KromaKing', 'PhnomPenhCarry', 'NZ_Savage', 'DaraMLBB'],
     roblox: ['BloxKH', 'NokorBuilder', 'NZ_Gamer', 'StarRoblox'],
+    capcut: ['CapCutUser'],
+    hayday: ['HayDayFarm'],
   };
   if (game === 'roblox') {
     return idValue.startsWith('@') ? idValue : `@${idValue.trim()}`;
+  }
+  if (game === 'capcut' || game === 'hayday') {
+    return idValue.trim();
   }
   const list = prefixes[game];
   return `${list[seed % list.length]}_${clean.slice(-3) || '99'}`;

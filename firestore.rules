@@ -66,7 +66,7 @@ service cloud.firestore {
         'gameId', 'title', 'bonus', 'priceUsd',
         'tagKm', 'tagEn', 'sortOrder', 'active', 'updatedAt'
       ]) &&
-      data.gameId in ['freefire', 'mlbb', 'roblox'] &&
+      data.gameId in ['freefire', 'mlbb', 'roblox', 'capcut', 'hayday'] &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
       data.bonus is string && data.bonus.size() <= 80 &&
       data.priceUsd is number && data.priceUsd > 0 && data.priceUsd <= 5000 &&

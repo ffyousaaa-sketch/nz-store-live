@@ -118,7 +118,7 @@ export function AdminPanelModal({
       string,
       { title: string; bonus: string; priceUsd: string; tagKm: string; active: boolean }
     > = {};
-    (['freefire', 'mlbb', 'roblox'] as GameId[]).forEach((gId) => {
+    (['freefire', 'mlbb', 'roblox', 'capcut', 'hayday'] as GameId[]).forEach((gId) => {
       packagesByGame[gId].forEach((pkg) => {
         nextPkgDrafts[pkg.id] = {
           title: pkg.title,
@@ -198,7 +198,7 @@ export function AdminPanelModal({
     try {
       const batch = writeBatch(db);
       let idx = 0;
-      (['freefire', 'mlbb', 'roblox'] as GameId[]).forEach((gId) => {
+      (['freefire', 'mlbb', 'roblox', 'capcut', 'hayday'] as GameId[]).forEach((gId) => {
         GAMES[gId].packages.forEach((pkg, pIdx) => {
           const ref = doc(db, 'packages', pkg.id);
           batch.set(ref, {
@@ -659,8 +659,8 @@ export function AdminPanelModal({
             <>
               {/* Game Filter */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#090710] border border-white/10">
-                  {(['freefire', 'mlbb', 'roblox'] as GameId[]).map((gId) => (
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#090710] border border-white/10">
+                  {(['freefire', 'mlbb', 'roblox', 'capcut', 'hayday'] as GameId[]).map((gId) => (
                     <button
                       key={gId}
                       type="button"
