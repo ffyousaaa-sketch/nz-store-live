@@ -31,6 +31,7 @@ import {
   OperationType,
 } from './firebase';
 import { AdminPanelModal } from './components/AdminPanelModal';
+import { BackgroundMusicPlayer } from './components/BackgroundMusicPlayer';
 import { CheckoutModal, PendingCheckout } from './components/CheckoutModal';
 import { Navbar } from './components/Navbar';
 import { OrderHistoryModal } from './components/OrderHistoryModal';
@@ -1397,6 +1398,8 @@ export default function App() {
         onClose={() => setHistoryOpen(false)}
         onToast={pushToast}
       />
+
+      <BackgroundMusicPlayer lang={lang} />
     </div>
   );
 }
