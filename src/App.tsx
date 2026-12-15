@@ -1453,7 +1453,7 @@ export default function App() {
         {/* Simple Trust & How-It-Works Strip */}
         <section className="border-t border-white/10 bg-[#0d0919]/80">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-            <div className="grid md:grid-cols-3 gap-8">
+            <div className={`grid ${isAdmin ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-8`}>
               <div className="space-y-2">
                 <p className="text-xs font-mono-num font-semibold text-[#22d3ee]">01.</p>
                 <h3 className="text-base font-bold text-white">
@@ -1476,17 +1476,19 @@ export default function App() {
                     : 'Supports ABA, ACLEDA, Wing, and all Bakong KHQR apps with zero hidden fees.'}
                 </p>
               </div>
-              <div className="space-y-2">
-                <p className="text-xs font-mono-num font-semibold text-[#22d3ee]">03.</p>
-                <h3 className="text-base font-bold text-white">
-                  {lang === 'km' ? 'តាមដានការបញ្ចូលពេជ្រផ្ទាល់' : 'Live Delivery Tracking'}
-                </h3>
-                <p className="text-sm text-slate-400 leading-[1.75]">
-                  {lang === 'km'
-                    ? 'រាល់ការបញ្ជាទិញត្រូវបានរក្សាទុកក្នុងប្រព័ន្ធ Cloud ហើយអ្នកអាចមើលស្ថានភាពបញ្ចូលពេជ្របានភ្លាមៗ។'
-                    : 'Every order is saved securely in the cloud with real-time delivery status updates.'}
-                </p>
-              </div>
+              {isAdmin && (
+                <div className="space-y-2">
+                  <p className="text-xs font-mono-num font-semibold text-[#22d3ee]">03.</p>
+                  <h3 className="text-base font-bold text-white">
+                    {lang === 'km' ? 'តាមដានការបញ្ចូលពេជ្រផ្ទាល់' : 'Live Delivery Tracking'}
+                  </h3>
+                  <p className="text-sm text-slate-400 leading-[1.75]">
+                    {lang === 'km'
+                      ? 'រាល់ការបញ្ជាទិញត្រូវបានរក្សាទុកក្នុងប្រព័ន្ធ Cloud ហើយអ្នកអាចមើលស្ថានភាពបញ្ចូលពេជ្របានភ្លាមៗ។'
+                      : 'Every order is saved securely in the cloud with real-time delivery status updates.'}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </section>
