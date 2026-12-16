@@ -813,11 +813,6 @@ export default function App() {
                     : '⚠️ Notice: Direct account login is required for delivery. Processing may take 3–10 mins (longer than other items) depending on your response 🙏🥰'}
                 </p>
               )}
-              <p className="text-[13px] sm:text-sm font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3">
-                {lang === 'km'
-                  ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
-                  : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button — it will auto-fill your order to Admin, just tap Send and our team will top up immediately ✅'}
-              </p>
             </div>
           </div>
 
