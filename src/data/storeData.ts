@@ -90,7 +90,7 @@ export const GAME_BANNERS: Record<GameId, string> = {
 
 export const GAME_AVATARS: Record<GameId, string> = {
   freefire: '/assets/aistudio/Screenshot_20261214_164010_One_UI_Home_87ebbe06.jpg',
-  mlbb: '/assets/aistudio/Screenshot_20261214_164028_One_UI_Home_056d0dc7.jpg',
+  mlbb: '/assets/aistudio/Screenshot_20261216_065345_One_UI_Home_7cca1cd1.jpg',
   roblox: '/assets/aistudio/Screenshot_20261214_163936_One_UI_Home_684b2215.jpg',
   capcut: '/assets/aistudio/Screenshot_20261215_185501_One_UI_Home_9a74e8c8.jpg',
   hayday: '/assets/aistudio/IMG_20261215_185445_343_bb38268a.jpg',
@@ -98,7 +98,7 @@ export const GAME_AVATARS: Record<GameId, string> = {
 
 export const GAME_AVATAR_CLASS: Record<GameId, string> = {
   freefire: 'w-full h-full object-cover object-center scale-[1.15]',
-  mlbb: 'w-full h-full object-cover object-center scale-[1.16]',
+  mlbb: 'w-full h-full object-cover object-center scale-[1.18]',
   roblox: 'w-full h-full object-cover object-center scale-[1.2]',
   capcut: 'w-full h-full object-cover object-top scale-[1.42] origin-[52%_55%]',
   hayday: 'w-full h-full object-cover object-center',

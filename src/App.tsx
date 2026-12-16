@@ -1222,16 +1222,6 @@ export default function App() {
                                     className="w-full h-full object-cover object-center scale-[1.28] origin-[51%_53%]"
                                   />
                                 </div>
-                              ) : currentGame.id === 'hayday' &&
-                                /\b50\s*diamonds?\b/i.test(pkg.title) ? (
-                                <div className="w-12 h-10 rounded-lg overflow-hidden bg-[#fee8ae] ring-1 ring-amber-200/45 shrink-0 shadow-sm">
-                                  <img
-                                    src="/assets/aistudio/Screenshot_20261215_192739_Chrome_21e1b2da.jpg"
-                                    alt={pkg.title}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover object-center"
-                                  />
-                                </div>
                               ) : (
                                 <Gem
                                   className={`w-4 h-4 shrink-0 ${
