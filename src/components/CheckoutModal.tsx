@@ -7,8 +7,8 @@ import {
   Copy,
   Download,
   Loader2,
+  MessageCircle,
   RefreshCw,
-  Send,
   ShieldCheck,
   Sparkles,
   X,
@@ -459,8 +459,8 @@ export function CheckoutModal({
           if (data.tokenInvalid) {
             setVerifyNotice(
               lang === 'km'
-                ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
-                : 'Auto-verification is updating — please send your ABA slip directly to Admin on Telegram.'
+                ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក Eiisa Gaming ផ្ទាល់។'
+                : 'Auto-verification is updating — please send your ABA slip directly to Eiisa Gaming Messenger.'
             );
           } else {
             setVerifyNotice(
@@ -639,8 +639,8 @@ export function CheckoutModal({
     } catch {
       onToast(
         lang === 'km'
-          ? 'មានបញ្ហាអ៊ីនធឺណិត — សូមផ្ញើវិក្កយបត្រទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
-          : 'Network error — please send your receipt directly on Telegram.'
+          ? 'មានបញ្ហាអ៊ីនធឺណិត — សូមផ្ញើវិក្កយបត្រទៅឆាតផេក Eiisa Gaming ផ្ទាល់។'
+          : 'Network error — please send your receipt directly to Eiisa Gaming Messenger.'
       );
     } finally {
       setSubmitting(false);
@@ -662,10 +662,11 @@ export function CheckoutModal({
     await runBakongCheck(false);
   };
 
-  const telegramHandle = ownerQr.telegram.trim().replace(/^@/, '');
-  const buildTelegramHref = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
-    if (!telegramHandle) return null;
-    const msg = [
+  const MESSENGER_PAGE_ID = '235929066276677';
+  const MESSENGER_PAGE_NAME = 'Eiisa Gaming';
+
+  const buildReceiptMessage = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) =>
+    [
       paidInfo ? '✅ PAID (Verified by Bakong)' : '⏳ Pending ABA Check',
       `Order: ${order.id}`,
       `Item: ${order.title}`,
@@ -675,7 +676,24 @@ export function CheckoutModal({
     ]
       .filter(Boolean)
       .join('\n');
-    return `https://t.me/${encodeURIComponent(telegramHandle)}?text=${encodeURIComponent(msg)}`;
+
+  const buildMessengerHref = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
+    const msg = buildReceiptMessage(order, paidInfo);
+    return `https://m.me/${MESSENGER_PAGE_ID}?text=${encodeURIComponent(msg)}`;
+  };
+
+  const handleMessengerClick = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
+    const msg = buildReceiptMessage(order, paidInfo);
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(msg).catch(() => {
+        // Clipboard write is best-effort backup if Messenger doesn't prefill ?text=
+      });
+    }
+    onToast(
+      lang === 'km'
+        ? `កំពុងបើកឆាតផេក ${MESSENGER_PAGE_NAME} (បានចម្លងវិក្កយបត្រទុកស្រាប់) ✅`
+        : `Opening ${MESSENGER_PAGE_NAME} Messenger (receipt copied) ✅`
+    );
   };
 
   const formattedVerifiedAmount = verifiedPayment
@@ -808,28 +826,25 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              {buildTelegramHref(confirmedOrder, verifiedPayment) && (
-                <>
-                  <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
-                    {lang === 'km'
-                      ? 'បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូល Telegram Admin អូតូជាមួយព័ត៌មានវិក្កយបត្រ គ្រាន់ចុច Send ក្រុមការងារនឹងដាក់ជូនភ្លាម ✅'
-                      : 'Payment confirmed! Tap the blue button below to open Telegram with your verified receipt pre-filled — just hit Send ✅'}
-                  </p>
-                  <a
-                    href={buildTelegramHref(confirmedOrder, verifiedPayment) || '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] shadow-lg shadow-cyan-500/25 transition-colors"
-                  >
-                    <Send className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {lang === 'km'
-                        ? `ផ្ញើវិក្កយបត្រទៅ Telegram Admin (${ownerQr.telegram})`
-                        : `Send Verified Receipt on Telegram (${ownerQr.telegram})`}
-                    </span>
-                  </a>
-                </>
-              )}
+              <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
+                {lang === 'km'
+                  ? `បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារនឹងដាក់ជូនភ្លាម ✅`
+                  : `Payment confirmed! Tap the button below to message ${MESSENGER_PAGE_NAME} on Messenger — receipt details are ready to send ✅`}
+              </p>
+              <a
+                href={buildMessengerHref(confirmedOrder, verifiedPayment)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleMessengerClick(confirmedOrder, verifiedPayment)}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {lang === 'km'
+                    ? `ផ្ញើវិក្កយបត្រទៅឆាតផេក (${MESSENGER_PAGE_NAME})`
+                    : `Send Verified Receipt to ${MESSENGER_PAGE_NAME}`}
+                </span>
+              </a>
 
               <button
                 type="button"
@@ -863,8 +878,8 @@ export function CheckoutModal({
               </h3>
               <p className="text-sm text-slate-300 leading-[1.7] max-w-sm mx-auto">
                 {lang === 'km'
-                  ? 'សំណើនេះមិនទាន់បានបញ្ជាក់ថាបង់ប្រាក់រួចទេ។ សូមផ្ញើរូបវិក្កយបត្រ ABA ទៅ Telegram ខាងក្រោម ដើម្បីឱ្យម្ចាស់ហាងពិនិត្យលុយចូល និងបញ្ចូលជូនភ្លាមៗ!'
-                  : 'This order is NOT confirmed paid yet. Please send your ABA payment slip screenshot on Telegram below so Admin can verify and deliver.'}
+                  ? `សំណើនេះមិនទាន់បានបញ្ជាក់ថាបង់ប្រាក់រួចទេ។ សូមផ្ញើរូបវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ខាងក្រោម ដើម្បីឱ្យម្ចាស់ហាងពិនិត្យលុយចូល និងបញ្ចូលជូនភ្លាមៗ!`
+                  : `This order is NOT confirmed paid yet. Please send your ABA payment slip screenshot to ${MESSENGER_PAGE_NAME} Messenger below so Admin can verify and deliver.`}
               </p>
             </div>
 
@@ -909,28 +924,25 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              {buildTelegramHref(confirmedOrder, null) && (
-                <>
-                  <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
-                    {lang === 'km'
-                      ? 'បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុកនិង ចុចផ្ញេីវិក្កយបត្រទៅ Telegramប្រអប់ពណ៍ខៀវនិងAUTOមកAdminគ្រាន់Sendមកក្រុមការងាយើងនិងដាក់ជូនភ្លាម✅'
-                      : 'After paying, please save a screenshot of your receipt and tap the blue Telegram button below — it auto-fills to Admin, just hit Send for instant top-up ✅'}
-                  </p>
-                  <a
-                    href={buildTelegramHref(confirmedOrder, null) || '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
-                  >
-                    <Send className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {lang === 'km'
-                        ? `ផ្ញើវិក្កយបត្រទៅ Telegram (${ownerQr.telegram})`
-                        : `Send Receipt on Telegram (${ownerQr.telegram})`}
-                    </span>
-                  </a>
-                </>
-              )}
+              <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
+                {lang === 'km'
+                  ? `បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុក និងចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារយើងនឹងដាក់ជូនភ្លាម ✅`
+                  : `After paying, please save a screenshot of your receipt and tap the blue button below to open ${MESSENGER_PAGE_NAME} Messenger — send it for instant top-up ✅`}
+              </p>
+              <a
+                href={buildMessengerHref(confirmedOrder, null)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleMessengerClick(confirmedOrder, null)}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {lang === 'km'
+                    ? `ផ្ញើវិក្កយបត្រទៅឆាតផេក (${MESSENGER_PAGE_NAME})`
+                    : `Send Receipt to ${MESSENGER_PAGE_NAME}`}
+                </span>
+              </a>
               <button
                 type="button"
                 onClick={onClose}
@@ -1149,8 +1161,8 @@ export function CheckoutModal({
                       className="w-full text-center text-[11px] font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2 pt-1 cursor-pointer"
                     >
                       {lang === 'km'
-                        ? 'បានផ្ទេរតាមលេខគណនីរួចហើយ? ផ្ញើវិក្កយបត្រ ABA ទៅ Telegram Admin'
-                        : 'Transferred via account number? Send ABA slip to Admin'}
+                        ? `បានផ្ទេរតាមលេខគណនីរួចហើយ? ផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME}`
+                        : `Transferred via account number? Send ABA slip to ${MESSENGER_PAGE_NAME}`}
                     </button>
                   )}
                 </>
