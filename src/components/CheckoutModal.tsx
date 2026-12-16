@@ -1005,10 +1005,10 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5 text-center">
-              <p className="text-xs font-bold text-[#ff70b8] bg-[#ff1e8a]/12 border border-[#ff4da6]/40 rounded-xl px-4 py-2.5 leading-relaxed">
+              <p className="text-xs font-bold text-[#ff70b8] bg-[#ff1e8a]/12 border border-[#ff4da6]/40 rounded-xl px-4 py-2.5 leading-relaxed whitespace-pre-line">
                 {lang === 'km'
-                  ? 'សូមសេវយក KHQR ស្កេនសិន រួចនឹងចេញវិក្កយបត្រដាក់ជូន'
-                  : 'Please save the KHQR to scan first, then your receipt will appear automatically'}
+                  ? 'សូមសេវយកKhqrទៅស្គេនបង់ប្រាក់សិន\nរួចខាងយើងនិងចេញវិក័យបត្រដាក់ជូនបង🙏'
+                  : 'Please save the KHQR to scan and pay first,\nthen we will issue your receipt right away 🙏'}
               </p>
 
               {displayQrSrc && (
