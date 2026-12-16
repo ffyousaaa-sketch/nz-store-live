@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Loader2,
   RefreshCw,
   Send,
@@ -150,6 +151,9 @@ export function CheckoutModal({
   const [failedChecks, setFailedChecks] = useState(0);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [savingQrCard, setSavingQrCard] = useState(false);
+  const [bakongDeepLink, setBakongDeepLink] = useState<string | null>(null);
+  const [loadingDeepLink, setLoadingDeepLink] = useState(false);
+  const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
 
   // Track per-order persistence, Telegram alerts, and stable KHQR generation
   const savedOrderRef = useRef<string | null>(null);
@@ -280,6 +284,9 @@ export function CheckoutModal({
     setVerifyNotice(null);
     setFailedChecks(0);
     setCooldownSec(0);
+    setBakongDeepLink(null);
+    setLoadingDeepLink(false);
+    setDeepLinkNotice(null);
 
     const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     if (alertedCreatedRef.current !== docId) {
@@ -415,6 +422,91 @@ export function CheckoutModal({
       onToast(lang === 'km' ? 'មិនអាចទាញយករូប QR បានទេ' : 'Could not download QR image');
     } finally {
       setSavingQrCard(false);
+    }
+  };
+
+  const isSafeBakongLink = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === 'bakong.nbc.gov.kh' ||
+        host.endsWith('.nbc.gov.kh') ||
+        host === 'bakong.onelink.me' ||
+        host.endsWith('.onelink.me')
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const launchExternalLink = (href: string) => {
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  };
+
+  const handleOpenBakongApp = async () => {
+    if (!dynamicQrPayload || loadingDeepLink) return;
+    if (bakongDeepLink && isSafeBakongLink(bakongDeepLink)) {
+      launchExternalLink(bakongDeepLink);
+      return;
+    }
+
+    setLoadingDeepLink(true);
+    setDeepLinkNotice(null);
+
+    try {
+      const res = await fetch('/api/bakong-deeplink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ khqrPayload: dynamicQrPayload }),
+      });
+
+      const data = (await res.json()) as {
+        ok?: boolean;
+        configured?: boolean;
+        shortLink?: string;
+        tokenInvalid?: boolean;
+      };
+
+      if (data.ok && data.shortLink && isSafeBakongLink(data.shortLink)) {
+        setBakongDeepLink(data.shortLink);
+        launchExternalLink(data.shortLink);
+        onToast(
+          lang === 'km'
+            ? 'កំពុងបើកកម្មវិធី Bakong — បង់រួចសូមត្រឡប់មកចុចពិនិត្យលុយចូល ✅'
+            : 'Opening Bakong App — return here to verify payment ✅'
+        );
+        return;
+      }
+
+      if (data.configured === false) {
+        setDeepLinkNotice(
+          lang === 'km'
+            ? 'មុខងារបើក Bakong ផ្ទាល់មិនទាន់បើកដំណើរការទេ — សូមទាញយករូប KHQR ទុកស្កេនជំនួស។'
+            : 'Direct Bakong link is not configured yet — please save and scan the KHQR image.'
+        );
+      } else {
+        setDeepLinkNotice(
+          lang === 'km'
+            ? 'មិនអាចបើក Bakong ផ្ទាល់បានភ្លាមទេ — សូមទាញយករូប KHQR ទៅស្កេនក្នុង ABA ឬ Bakong ផ្ទាល់។'
+            : 'Could not open Bakong link right now — please save the KHQR image to scan in ABA or Bakong.'
+        );
+      }
+    } catch {
+      setDeepLinkNotice(
+        lang === 'km'
+          ? 'មិនអាចភ្ជាប់ទៅ Bakong បានទេ — សូមទាញយករូប KHQR ទុកស្កេនជំនួស។'
+          : 'Could not connect to Bakong — please save the KHQR image to scan.'
+      );
+    } finally {
+      setLoadingDeepLink(false);
     }
   };
 
@@ -907,25 +999,73 @@ export function CheckoutModal({
               </div>
             </div>
 
-            {displayQrSrc && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  disabled={savingQrCard}
-                  onClick={handleDownloadQr}
-                  className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {savingQrCard
-                      ? lang === 'km'
-                        ? 'កំពុងបង្កើតរូប QR...'
-                        : 'Preparing QR...'
-                      : lang === 'km'
-                        ? 'ទាញយករូប KHQR ទុកស្កេន'
-                        : 'Save KHQR Image'}
-                  </span>
-                </button>
+            {(displayQrSrc || isDynamicActive) && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {isDynamicActive && (
+                    bakongDeepLink ? (
+                      <a
+                        href={bakongDeepLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#E11D48] hover:bg-[#be123c] border border-rose-400/40 shadow-md shadow-rose-500/20 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {lang === 'km' ? 'បើក Bakong បង់ផ្ទាល់' : 'Pay in Bakong App'}
+                        </span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loadingDeepLink}
+                        onClick={handleOpenBakongApp}
+                        className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#E11D48] hover:bg-[#be123c] border border-rose-400/40 shadow-md shadow-rose-500/20 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {loadingDeepLink ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {loadingDeepLink
+                            ? lang === 'km'
+                              ? 'កំពុងបើក Bakong...'
+                              : 'Opening Bakong...'
+                            : lang === 'km'
+                              ? 'បើក Bakong បង់ផ្ទាល់'
+                              : 'Pay in Bakong App'}
+                        </span>
+                      </button>
+                    )
+                  )}
+
+                  {displayQrSrc && (
+                    <button
+                      type="button"
+                      disabled={savingQrCard}
+                      onClick={handleDownloadQr}
+                      className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {savingQrCard
+                          ? lang === 'km'
+                            ? 'កំពុងបង្កើតរូប QR...'
+                            : 'Preparing QR...'
+                          : lang === 'km'
+                            ? 'ទាញយករូប KHQR ទុកស្កេន'
+                            : 'Save KHQR Image'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {deepLinkNotice && (
+                  <p className="text-[11px] text-amber-300 text-center leading-relaxed px-2">
+                    {deepLinkNotice}
+                  </p>
+                )}
               </div>
             )}
 
