@@ -6,7 +6,6 @@ import {
   Clock,
   Copy,
   Download,
-  ExternalLink,
   Loader2,
   RefreshCw,
   Send,
@@ -151,15 +150,16 @@ export function CheckoutModal({
   const [failedChecks, setFailedChecks] = useState(0);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [savingQrCard, setSavingQrCard] = useState(false);
-  const [bakongDeepLink, setBakongDeepLink] = useState<string | null>(null);
-  const [loadingDeepLink, setLoadingDeepLink] = useState(false);
-  const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
 
   // Track per-order persistence, Telegram alerts, and stable KHQR generation
   const savedOrderRef = useRef<string | null>(null);
   const alertedCreatedRef = useRef<string | null>(null);
   const savePromiseRef = useRef<Promise<OrderRecord | null> | null>(null);
   const builtQrOrderRef = useRef<string | null>(null);
+  const inFlightCheckRef = useRef(false);
+  const autoPollStoppedRef = useRef(false);
+  const autoCheckCountRef = useRef(0);
+  const hiddenAtRef = useRef<number | null>(null);
 
   // Dynamic auto-amount KHQR state (stable per orderId so Bakong MD5 never changes mid-scan)
   const [dynamicQrPayload, setDynamicQrPayload] = useState<string | null>(null);
@@ -284,9 +284,10 @@ export function CheckoutModal({
     setVerifyNotice(null);
     setFailedChecks(0);
     setCooldownSec(0);
-    setBakongDeepLink(null);
-    setLoadingDeepLink(false);
-    setDeepLinkNotice(null);
+    inFlightCheckRef.current = false;
+    autoPollStoppedRef.current = false;
+    autoCheckCountRef.current = 0;
+    hiddenAtRef.current = null;
 
     const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
     if (alertedCreatedRef.current !== docId) {
@@ -369,6 +370,179 @@ export function CheckoutModal({
     };
   }, [checkout, ownerQr.khqrPayload, ownerQr.qrImageDataUrl, ownerQr.khrRate]);
 
+  const runBakongCheck = useCallback(
+    async (silent: boolean) => {
+      if (!checkout || !dynamicQrPayload || confirmedOrder) return;
+      if (inFlightCheckRef.current) return;
+      if (!silent && cooldownSec > 0) return;
+      if (silent && autoPollStoppedRef.current) return;
+
+      inFlightCheckRef.current = true;
+      if (!silent) {
+        setCheckingBakong(true);
+        setVerifyNotice(null);
+      }
+
+      try {
+        const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+        const res = await fetch('/api/check-bakong', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            khqrPayload: dynamicQrPayload,
+            orderCode: docId,
+            title: checkout.title,
+            subtitle: checkout.subtitle,
+            accountInfo: checkout.accountInfo,
+            paymentMethod: checkout.paymentMethod,
+            totalUsd: checkout.totalUsd,
+            khrRate: ownerQr.khrRate,
+          }),
+        });
+
+        const data = (await res.json()) as {
+          ok?: boolean;
+          configured?: boolean;
+          paid?: boolean;
+          cooldown?: boolean;
+          tokenInvalid?: boolean;
+          txHash?: string;
+          amount?: number;
+          currency?: string;
+          fromAccountId?: string;
+          verifiedAtIso?: string;
+          error?: string;
+        };
+
+        if (data.configured === false) {
+          autoPollStoppedRef.current = true;
+          if (!silent) {
+            setConfirmStep(true);
+          }
+          return;
+        }
+
+        if (data.paid === true) {
+          autoPollStoppedRef.current = true;
+          const saved = await persistOrderOnce(checkout, false);
+          const finalOrder = saved || buildOrderRecord(checkout);
+          const verifiedAtText = new Date(data.verifiedAtIso || Date.now()).toLocaleString(
+            lang === 'km' ? 'km-KH' : 'en-US',
+            { dateStyle: 'medium', timeStyle: 'short' }
+          );
+
+          setVerifiedPayment({
+            txHash: data.txHash || '',
+            amount: Number(data.amount) || checkout.totalUsd,
+            currency: data.currency || 'USD',
+            fromAccountId: data.fromAccountId || '',
+            verifiedAtText,
+          });
+          setConfirmedOrder(finalOrder);
+          onOrderCreated(finalOrder, false);
+          onToast(
+            lang === 'km'
+              ? 'បង់ប្រាក់ជោគជ័យ! វិក្កយបត្រចេញអូតូរួចរាល់ ✅'
+              : 'Payment verified — receipt unlocked automatically ✅'
+          );
+          return;
+        }
+
+        if (data.tokenInvalid) {
+          autoPollStoppedRef.current = true;
+        }
+
+        if (!silent) {
+          setFailedChecks((prev) => prev + 1);
+          setCooldownSec(5);
+
+          if (data.tokenInvalid) {
+            setVerifyNotice(
+              lang === 'km'
+                ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
+                : 'Auto-verification is updating — please send your ABA slip directly to Admin on Telegram.'
+            );
+          } else {
+            setVerifyNotice(
+              lang === 'km'
+                ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
+                : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
+            );
+          }
+        }
+      } catch {
+        if (silent) {
+          autoPollStoppedRef.current = true;
+        } else {
+          setConfirmStep(true);
+        }
+      } finally {
+        inFlightCheckRef.current = false;
+        if (!silent) {
+          setCheckingBakong(false);
+        }
+      }
+    },
+    [
+      buildOrderRecord,
+      checkout,
+      confirmedOrder,
+      cooldownSec,
+      dynamicQrPayload,
+      lang,
+      onOrderCreated,
+      onToast,
+      ownerQr.khrRate,
+      persistOrderOnce,
+    ]
+  );
+
+  // Quota-friendly auto-detection:
+  // 1) Instantly checks once when customer switches back from ABA / Bakong app
+  // 2) Gently checks up to 5 times every 12s while KHQR is visible (for 2nd-phone scans)
+  useEffect(() => {
+    if (!checkout || confirmedOrder || confirmStep || !dynamicQrPayload) return;
+
+    const MAX_AUTO_CHECKS = 8;
+    let returnTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerSilentCheck = () => {
+      if (autoPollStoppedRef.current) return;
+      if (autoCheckCountRef.current >= MAX_AUTO_CHECKS) {
+        autoPollStoppedRef.current = true;
+        return;
+      }
+      if (document.visibilityState !== 'visible') return;
+      autoCheckCountRef.current += 1;
+      void runBakongCheck(true);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible' && hiddenAtRef.current) {
+        const awayMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (awayMs >= 4000 && !autoPollStoppedRef.current) {
+          returnTimer = setTimeout(() => {
+            void runBakongCheck(true);
+          }, 1200);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const interval = setInterval(triggerSilentCheck, 12_000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearInterval(interval);
+      if (returnTimer) clearTimeout(returnTimer);
+    };
+  }, [checkout, confirmedOrder, confirmStep, dynamicQrPayload, runBakongCheck]);
+
   useEffect(() => {
     if (!checkout) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -425,91 +599,6 @@ export function CheckoutModal({
     }
   };
 
-  const isSafeBakongLink = (rawUrl: string): boolean => {
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'https:') return false;
-      const host = parsed.hostname.toLowerCase();
-      return (
-        host === 'bakong.nbc.gov.kh' ||
-        host.endsWith('.nbc.gov.kh') ||
-        host === 'bakong.onelink.me' ||
-        host.endsWith('.onelink.me')
-      );
-    } catch {
-      return false;
-    }
-  };
-
-  const launchExternalLink = (href: string) => {
-    const anchor = document.createElement('a');
-    anchor.href = href;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-  };
-
-  const handleOpenBakongApp = async () => {
-    if (!dynamicQrPayload || loadingDeepLink) return;
-    if (bakongDeepLink && isSafeBakongLink(bakongDeepLink)) {
-      launchExternalLink(bakongDeepLink);
-      return;
-    }
-
-    setLoadingDeepLink(true);
-    setDeepLinkNotice(null);
-
-    try {
-      const res = await fetch('/api/bakong-deeplink', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ khqrPayload: dynamicQrPayload }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        configured?: boolean;
-        shortLink?: string;
-        tokenInvalid?: boolean;
-      };
-
-      if (data.ok && data.shortLink && isSafeBakongLink(data.shortLink)) {
-        setBakongDeepLink(data.shortLink);
-        launchExternalLink(data.shortLink);
-        onToast(
-          lang === 'km'
-            ? 'កំពុងបើកកម្មវិធី Bakong — បង់រួចសូមត្រឡប់មកចុចពិនិត្យលុយចូល ✅'
-            : 'Opening Bakong App — return here to verify payment ✅'
-        );
-        return;
-      }
-
-      if (data.configured === false) {
-        setDeepLinkNotice(
-          lang === 'km'
-            ? 'មុខងារបើក Bakong ផ្ទាល់មិនទាន់បើកដំណើរការទេ — សូមទាញយករូប KHQR ទុកស្កេនជំនួស។'
-            : 'Direct Bakong link is not configured yet — please save and scan the KHQR image.'
-        );
-      } else {
-        setDeepLinkNotice(
-          lang === 'km'
-            ? 'មិនអាចបើក Bakong ផ្ទាល់បានភ្លាមទេ — សូមទាញយករូប KHQR ទៅស្កេនក្នុង ABA ឬ Bakong ផ្ទាល់។'
-            : 'Could not open Bakong link right now — please save the KHQR image to scan in ABA or Bakong.'
-        );
-      }
-    } catch {
-      setDeepLinkNotice(
-        lang === 'km'
-          ? 'មិនអាចភ្ជាប់ទៅ Bakong បានទេ — សូមទាញយករូប KHQR ទុកស្កេនជំនួស។'
-          : 'Could not connect to Bakong — please save the KHQR image to scan.'
-      );
-    } finally {
-      setLoadingDeepLink(false);
-    }
-  };
-
   const handleDownloadOfficialReceipt = () => {
     if (!confirmedOrder || !verifiedPayment) return;
     const paidAmountText =
@@ -559,12 +648,8 @@ export function CheckoutModal({
   };
 
   /**
-   * Primary verification action:
-   * - Queries /api/check-bakong with the unique dynamic KHQR payload.
-   * - ONLY unlocks the official Paid Receipt if Bakong confirms payment (paid: true).
-   * - If Bakong confirms unpaid (paid: false), keeps the buyer on the KHQR screen (no receipt).
-   * - If BAKONG_API_TOKEN is not yet configured on Vercel (configured: false), falls back
-   *   gracefully to the safe 2-step manual Pending Verification flow.
+   * Manual verification button action — triggers the same Bakong check immediately
+   * or falls back to manual Pending confirmation if dynamic KHQR is unavailable.
    */
   const handleVerifyPayment = async () => {
     if (checkingBakong || cooldownSec > 0) return;
@@ -574,94 +659,7 @@ export function CheckoutModal({
       return;
     }
 
-    setCheckingBakong(true);
-    setVerifyNotice(null);
-
-    try {
-      const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
-      const res = await fetch('/api/check-bakong', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          khqrPayload: dynamicQrPayload,
-          orderCode: docId,
-          title: checkout.title,
-          subtitle: checkout.subtitle,
-          accountInfo: checkout.accountInfo,
-          paymentMethod: checkout.paymentMethod,
-          totalUsd: checkout.totalUsd,
-          khrRate: ownerQr.khrRate,
-        }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        configured?: boolean;
-        paid?: boolean;
-        cooldown?: boolean;
-        tokenInvalid?: boolean;
-        txHash?: string;
-        amount?: number;
-        currency?: string;
-        fromAccountId?: string;
-        verifiedAtIso?: string;
-        error?: string;
-      };
-
-      // Bakong API token not added to Vercel yet -> safe manual Pending flow (never fake Paid)
-      if (data.configured === false) {
-        setConfirmStep(true);
-        return;
-      }
-
-      if (data.paid === true) {
-        const saved = await persistOrderOnce(checkout, false);
-        const finalOrder = saved || buildOrderRecord(checkout);
-        const verifiedAtText = new Date(data.verifiedAtIso || Date.now()).toLocaleString(
-          lang === 'km' ? 'km-KH' : 'en-US',
-          { dateStyle: 'medium', timeStyle: 'short' }
-        );
-
-        setVerifiedPayment({
-          txHash: data.txHash || '',
-          amount: Number(data.amount) || checkout.totalUsd,
-          currency: data.currency || 'USD',
-          fromAccountId: data.fromAccountId || '',
-          verifiedAtText,
-        });
-        setConfirmedOrder(finalOrder);
-        onOrderCreated(finalOrder, false);
-        onToast(
-          lang === 'km'
-            ? 'បង់ប្រាក់ជោគជ័យ! ប្រព័ន្ធបានបញ្ជាក់លុយចូល ABA/Bakong រួចរាល់ ✅'
-            : 'Payment verified via Bakong ✅'
-        );
-        return;
-      }
-
-      // Not paid yet -> keep on KHQR screen, DO NOT show receipt
-      setFailedChecks((prev) => prev + 1);
-      setCooldownSec(5);
-
-      if (data.tokenInvalid) {
-        setVerifyNotice(
-          lang === 'km'
-            ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅ Telegram ម្ចាស់ហាងផ្ទាល់។'
-            : 'Auto-verification is updating — please send your ABA slip directly to Admin on Telegram.'
-        );
-      } else {
-        setVerifyNotice(
-          lang === 'km'
-            ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
-            : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
-        );
-      }
-    } catch {
-      // Network/local dev fallback when /api/check-bakong is unreachable
-      setConfirmStep(true);
-    } finally {
-      setCheckingBakong(false);
-    }
+    await runBakongCheck(false);
   };
 
   const telegramHandle = ownerQr.telegram.trim().replace(/^@/, '');
@@ -810,6 +808,29 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
+              {buildTelegramHref(confirmedOrder, verifiedPayment) && (
+                <>
+                  <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
+                    {lang === 'km'
+                      ? 'បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូល Telegram Admin អូតូជាមួយព័ត៌មានវិក្កយបត្រ គ្រាន់ចុច Send ក្រុមការងារនឹងដាក់ជូនភ្លាម ✅'
+                      : 'Payment confirmed! Tap the blue button below to open Telegram with your verified receipt pre-filled — just hit Send ✅'}
+                  </p>
+                  <a
+                    href={buildTelegramHref(confirmedOrder, verifiedPayment) || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] shadow-lg shadow-cyan-500/25 transition-colors"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `ផ្ញើវិក្កយបត្រទៅ Telegram Admin (${ownerQr.telegram})`
+                        : `Send Verified Receipt on Telegram (${ownerQr.telegram})`}
+                    </span>
+                  </a>
+                </>
+              )}
+
               <button
                 type="button"
                 onClick={handleDownloadOfficialReceipt}
@@ -818,22 +839,6 @@ export function CheckoutModal({
                 <Download className="w-4 h-4" aria-hidden="true" />
                 <span>{lang === 'km' ? 'ទាញយកវិក្កយបត្រទុក (PNG)' : 'Download Official Receipt'}</span>
               </button>
-
-              {buildTelegramHref(confirmedOrder, verifiedPayment) && (
-                <a
-                  href={buildTelegramHref(confirmedOrder, verifiedPayment) || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] transition-colors"
-                >
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    {lang === 'km'
-                      ? `ផ្ញើវិក្កយបត្រទៅ Telegram Admin (${ownerQr.telegram})`
-                      : `Message Admin on Telegram (${ownerQr.telegram})`}
-                  </span>
-                </a>
-              )}
 
               <button
                 type="button"
@@ -999,75 +1004,35 @@ export function CheckoutModal({
               </div>
             </div>
 
-            {(displayQrSrc || isDynamicActive) && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {isDynamicActive && (
-                    bakongDeepLink ? (
-                      <a
-                        href={bakongDeepLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#E11D48] hover:bg-[#be123c] border border-rose-400/40 shadow-md shadow-rose-500/20 transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {lang === 'km' ? 'បើក Bakong បង់ផ្ទាល់' : 'Pay in Bakong App'}
-                        </span>
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={loadingDeepLink}
-                        onClick={handleOpenBakongApp}
-                        className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#E11D48] hover:bg-[#be123c] border border-rose-400/40 shadow-md shadow-rose-500/20 transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        {loadingDeepLink ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                        <span>
-                          {loadingDeepLink
-                            ? lang === 'km'
-                              ? 'កំពុងបើក Bakong...'
-                              : 'Opening Bakong...'
-                            : lang === 'km'
-                              ? 'បើក Bakong បង់ផ្ទាល់'
-                              : 'Pay in Bakong App'}
-                        </span>
-                      </button>
-                    )
-                  )}
+            <div className="space-y-2.5 text-center">
+              <p className="text-xs font-bold text-[#ff70b8] bg-[#ff1e8a]/12 border border-[#ff4da6]/40 rounded-xl px-4 py-2.5 leading-relaxed">
+                {lang === 'km'
+                  ? 'សូមសេវយក KHQR ស្កេនសិន រួចនឹងចេញវិក្កយបត្រដាក់ជូន'
+                  : 'Please save the KHQR to scan first, then your receipt will appear automatically'}
+              </p>
 
-                  {displayQrSrc && (
-                    <button
-                      type="button"
-                      disabled={savingQrCard}
-                      onClick={handleDownloadQr}
-                      className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {savingQrCard
-                          ? lang === 'km'
-                            ? 'កំពុងបង្កើតរូប QR...'
-                            : 'Preparing QR...'
-                          : lang === 'km'
-                            ? 'ទាញយករូប KHQR ទុកស្កេន'
-                            : 'Save KHQR Image'}
-                      </span>
-                    </button>
-                  )}
+              {displayQrSrc && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={savingQrCard}
+                    onClick={handleDownloadQr}
+                    className="inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-xl text-xs font-semibold text-[#22d3ee] bg-[#22d3ee]/10 hover:bg-[#22d3ee]/20 border border-[#22d3ee]/30 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {savingQrCard
+                        ? lang === 'km'
+                          ? 'កំពុងបង្កើតរូប QR...'
+                          : 'Preparing QR...'
+                        : lang === 'km'
+                          ? 'ទាញយករូប KHQR ទុកស្កេន'
+                          : 'Save KHQR Image'}
+                    </span>
+                  </button>
                 </div>
-
-                {deepLinkNotice && (
-                  <p className="text-[11px] text-amber-300 text-center leading-relaxed px-2">
-                    {deepLinkNotice}
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-white/10">
@@ -1141,8 +1106,8 @@ export function CheckoutModal({
                 <>
                   <p className="text-[11px] text-amber-300 text-center font-medium">
                     {lang === 'km'
-                      ? 'វិក្កយបត្រនឹងចេញឱ្យភ្លាមៗ បន្ទាប់ពីបងស្កេនបង់ប្រាក់រួចរាល់!'
-                      : 'Your official receipt unlocks automatically once payment is confirmed!'}
+                      ? 'បង់ប្រាក់រួច វិក្កយបត្រនឹងលោតចេញអូតូភ្លាម! (ឬចុចប៊ូតុងខាងក្រោមដើម្បីពិនិត្យភ្លាមៗ)'
+                      : 'Receipt pops up automatically once paid! (Or tap below to check right away)'}
                   </p>
                   <button
                     type="button"
