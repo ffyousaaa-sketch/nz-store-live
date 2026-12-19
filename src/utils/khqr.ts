@@ -104,14 +104,17 @@ export function buildDynamicKhqr(
   basePayload: string,
   amountUsd: number,
   khrRate: number,
-  orderId?: string
+  orderId?: string,
+  targetCurrency?: 'USD' | 'KHR',
+  targetAccountNumber?: string
 ): DynamicKhqrResult | null {
   const items = parseEmvTlv(basePayload);
   if (!items || !isValidKhqrPayload(basePayload)) return null;
   if (!Number.isFinite(amountUsd) || amountUsd <= 0) return null;
 
-  const currencyTag = items.find((i) => i.tag === '53')?.value || '840';
-  const isKhr = currencyTag === '116';
+  const baseCurrencyTag = items.find((i) => i.tag === '53')?.value || '840';
+  const isKhr = targetCurrency ? targetCurrency === 'KHR' : baseCurrencyTag === '116';
+  const currencyTag = isKhr ? '116' : '840';
 
   let amountValue: string;
   let formattedAmount: string;
@@ -126,6 +129,7 @@ export function buildDynamicKhqr(
   }
 
   const existingTag62 = items.find((i) => i.tag === '62')?.value || '';
+  const cleanTargetAcc = (targetAccountNumber || '').replace(/[^0-9]/g, '');
 
   // Strip old initiation method, amount, additional data (rebuilt below), stale timestamp (99), and CRC (63)
   const preserved = items.filter(
@@ -145,14 +149,26 @@ export function buildDynamicKhqr(
 
   let amountInserted = false;
   for (const item of preserved) {
-    rebuilt.push(item);
+    if (item.tag === '29' && cleanTargetAcc) {
+      const subItems = parseSubTlv(item.value);
+      if (subItems && subItems.some((s) => s.tag === '01')) {
+        const nextSub = subItems.map((s) =>
+          s.tag === '01' ? formatTlv('01', cleanTargetAcc) : formatTlv(s.tag, s.value)
+        );
+        rebuilt.push({ tag: '29', value: nextSub.join('') });
+        continue;
+      }
+    }
     if (item.tag === '53') {
+      rebuilt.push({ tag: '53', value: currencyTag });
       rebuilt.push({ tag: '54', value: amountValue });
       amountInserted = true;
+      continue;
     }
+    rebuilt.push(item);
   }
   if (!amountInserted) {
-    rebuilt.push({ tag: '53', value: '840' });
+    rebuilt.push({ tag: '53', value: currencyTag });
     rebuilt.push({ tag: '54', value: amountValue });
   }
 

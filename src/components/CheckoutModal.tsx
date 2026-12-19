@@ -150,6 +150,7 @@ export function CheckoutModal({
   const [failedChecks, setFailedChecks] = useState(0);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [savingQrCard, setSavingQrCard] = useState(false);
+  const [payCurrency, setPayCurrency] = useState<'USD' | 'KHR'>('USD');
 
   // Track per-order persistence, Telegram alerts, and stable KHQR generation
   const savedOrderRef = useRef<string | null>(null);
@@ -284,6 +285,7 @@ export function CheckoutModal({
     setVerifyNotice(null);
     setFailedChecks(0);
     setCooldownSec(0);
+    setPayCurrency('USD');
     inFlightCheckRef.current = false;
     autoPollStoppedRef.current = false;
     autoCheckCountRef.current = 0;
@@ -298,7 +300,7 @@ export function CheckoutModal({
     }
   }, [checkout, buildOrderRecord, persistOrderOnce, sendTelegramAlert]);
 
-  // Build unique EMVCo Dynamic KHQR once per orderId (with Tag 62 Bill Number + Tag 99 Timestamp)
+  // Build unique EMVCo Dynamic KHQR per orderId + selected currency (USD $ or KHR ៛)
   useEffect(() => {
     if (!checkout) {
       builtQrOrderRef.current = null;
@@ -308,7 +310,8 @@ export function CheckoutModal({
       return;
     }
 
-    if (builtQrOrderRef.current === checkout.orderId) {
+    const qrKey = `${checkout.orderId}:${payCurrency}`;
+    if (builtQrOrderRef.current === qrKey) {
       return;
     }
 
@@ -316,15 +319,25 @@ export function CheckoutModal({
 
     const resolveDynamicQr = async () => {
       try {
-        let basePayload = (ownerQr.khqrPayload || '').trim();
-        if (!isValidKhqrPayload(basePayload) && ownerQr.qrImageDataUrl) {
+        const khrBase = (ownerQr.khrKhqrPayload || '').trim();
+        let usdBase = (ownerQr.khqrPayload || '').trim();
+        if (!isValidKhqrPayload(usdBase) && ownerQr.qrImageDataUrl) {
           const decoded = await decodeKhqrFromImageSrc(ownerQr.qrImageDataUrl);
           if (decoded) {
-            basePayload = decoded;
+            usdBase = decoded;
           }
         }
 
-        if (!isValidKhqrPayload(basePayload)) {
+        const chosenBase =
+          payCurrency === 'KHR'
+            ? isValidKhqrPayload(khrBase)
+              ? khrBase
+              : usdBase
+            : isValidKhqrPayload(usdBase)
+              ? usdBase
+              : khrBase;
+
+        if (!isValidKhqrPayload(chosenBase)) {
           if (!cancelled) {
             setDynamicQrPayload(null);
             setDynamicQrDataUrl(null);
@@ -333,11 +346,18 @@ export function CheckoutModal({
           return;
         }
 
+        const targetAcc =
+          payCurrency === 'KHR'
+            ? ownerQr.khrAccountNumber || '013 621 139'
+            : ownerQr.accountNumber;
+
         const built = buildDynamicKhqr(
-          basePayload,
+          chosenBase,
           checkout.totalUsd,
           ownerQr.khrRate,
-          checkout.orderId
+          checkout.orderId,
+          payCurrency,
+          targetAcc
         );
         if (!built) {
           if (!cancelled) {
@@ -350,7 +370,7 @@ export function CheckoutModal({
 
         const qrUrl = await generateKhqrDataUrl(built.payload);
         if (!cancelled) {
-          builtQrOrderRef.current = checkout.orderId;
+          builtQrOrderRef.current = qrKey;
           setDynamicQrPayload(built.payload);
           setDynamicQrDataUrl(qrUrl);
           setDynamicAmountText(built.formattedAmount);
@@ -364,11 +384,20 @@ export function CheckoutModal({
       }
     };
 
-    resolveDynamicQr();
+    void resolveDynamicQr();
     return () => {
       cancelled = true;
     };
-  }, [checkout, ownerQr.khqrPayload, ownerQr.qrImageDataUrl, ownerQr.khrRate]);
+  }, [
+    checkout,
+    payCurrency,
+    ownerQr.khqrPayload,
+    ownerQr.qrImageDataUrl,
+    ownerQr.khrKhqrPayload,
+    ownerQr.khrAccountNumber,
+    ownerQr.accountNumber,
+    ownerQr.khrRate,
+  ]);
 
   const runBakongCheck = useCallback(
     async (silent: boolean) => {
@@ -557,6 +586,27 @@ export function CheckoutModal({
   const methodObj = PAYMENT_METHODS.find((m) => m.id === checkout.paymentMethod);
   const displayQrSrc = dynamicQrDataUrl || ownerQr.qrImageDataUrl;
   const isDynamicActive = Boolean(dynamicQrDataUrl && dynamicAmountText && dynamicQrPayload);
+  const activeAccountNumber =
+    payCurrency === 'KHR' ? ownerQr.khrAccountNumber || '013 621 139' : ownerQr.accountNumber;
+  const activeAmountText =
+    dynamicAmountText ||
+    (payCurrency === 'KHR'
+      ? formatKhr(checkout.totalUsd, ownerQr.khrRate)
+      : formatUsd(checkout.totalUsd));
+
+  const handleSelectCurrency = (next: 'USD' | 'KHR') => {
+    if (next === payCurrency) return;
+    setPayCurrency(next);
+    setDynamicQrPayload(null);
+    setDynamicQrDataUrl(null);
+    setDynamicAmountText(null);
+    setVerifyNotice(null);
+    setFailedChecks(0);
+    setCooldownSec(0);
+    inFlightCheckRef.current = false;
+    autoPollStoppedRef.current = false;
+    autoCheckCountRef.current = 0;
+  };
 
   const handleCopy = async (value: string, fieldKey: string) => {
     try {
@@ -576,21 +626,21 @@ export function CheckoutModal({
       const cardUrl = await buildDownloadableKhqrCard({
         qrImageSrc: displayQrSrc,
         accountName: ownerQr.accountName,
-        bankName: methodObj?.name || ownerQr.bankName,
-        accountNumber: ownerQr.accountNumber,
-        amountText: dynamicAmountText || formatUsd(checkout.totalUsd),
+        bankName: `${methodObj?.name || ownerQr.bankName} (${payCurrency})`,
+        accountNumber: activeAccountNumber,
+        amountText: activeAmountText,
         orderId: checkout.orderId,
       });
       const link = document.createElement('a');
       link.href = cardUrl;
-      link.download = `NZ-STORE-KHQR-${checkout.orderId}.png`;
+      link.download = `NZ-STORE-KHQR-${payCurrency}-${checkout.orderId}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       onToast(
         lang === 'km'
-          ? 'បានទាញយករូប KHQR រួចរាល់ — អាចបើកស្កេនក្នុង ABA / ធនាគារបាន'
-          : 'KHQR saved — upload it inside your banking app to pay'
+          ? `បានទាញយករូប KHQR (${payCurrency}) រួចរាល់ — អាចបើកស្កេនក្នុង ABA / ធនាគារបាន`
+          : `KHQR (${payCurrency}) saved — upload it inside your banking app to pay`
       );
     } catch {
       onToast(lang === 'km' ? 'មិនអាចទាញយករូប QR បានទេ' : 'Could not download QR image');
@@ -973,9 +1023,44 @@ export function CheckoutModal({
               </div>
             </div>
 
+            {/* USD / KHR Currency Switcher */}
+            <div className="space-y-1.5 max-w-xs mx-auto">
+              <p className="text-[11px] font-semibold text-slate-300 text-center">
+                {lang === 'km'
+                  ? 'ជ្រើសរើសរូបិយប័ណ្ណសម្រាប់បង់ប្រាក់៖'
+                  : 'Choose payment currency:'}
+              </p>
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#090710] border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => handleSelectCurrency('USD')}
+                  className={`min-h-10 px-3 py-2 rounded-lg text-xs font-extrabold font-mono-num transition-all cursor-pointer ${
+                    payCurrency === 'USD'
+                      ? 'bg-[#22d3ee] text-[#090710] shadow-md shadow-cyan-500/25'
+                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  $ USD · {formatUsd(checkout.totalUsd)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCurrency('KHR')}
+                  className={`min-h-10 px-3 py-2 rounded-lg text-xs font-extrabold font-mono-num transition-all cursor-pointer ${
+                    payCurrency === 'KHR'
+                      ? 'bg-[#E11D48] text-white shadow-md shadow-rose-500/25'
+                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  ៛ KHR · {formatKhr(checkout.totalUsd, ownerQr.khrRate)}
+                </button>
+              </div>
+            </div>
+
             <div className="rounded-2xl bg-white text-slate-900 overflow-hidden shadow-xl max-w-xs mx-auto">
               <div className="bg-[#E11D48] px-5 py-2.5 flex items-center justify-between">
-                <span className="text-xs font-extrabold tracking-wider text-white">KHQR</span>
+                <span className="text-xs font-extrabold tracking-wider text-white">
+                  KHQR · {payCurrency}
+                </span>
                 <span className="text-xs font-semibold text-white/90">
                   {methodObj?.name || ownerQr.bankName}
                 </span>
@@ -985,18 +1070,18 @@ export function CheckoutModal({
                   {ownerQr.accountName}
                 </p>
                 <p className="text-2xl font-extrabold text-slate-950 font-mono-num mt-0.5">
-                  {dynamicAmountText || formatUsd(checkout.totalUsd)}
+                  {activeAmountText}
                 </p>
               </div>
               <div className="p-5 flex flex-col items-center justify-center">
                 {displayQrSrc ? (
                   <img
                     src={displayQrSrc}
-                    alt={`${ownerQr.storeName} KHQR Payment`}
+                    alt={`${ownerQr.storeName} KHQR ${payCurrency} Payment`}
                     className="w-52 h-52 object-contain rounded-lg"
                   />
                 ) : (
-                  <DefaultKhqrSvg seed={`${ownerQr.accountNumber}-${checkout.orderId}`} />
+                  <DefaultKhqrSvg seed={`${activeAccountNumber}-${checkout.orderId}`} />
                 )}
 
                 {isDynamicActive && (
@@ -1004,14 +1089,14 @@ export function CheckoutModal({
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
                       {lang === 'km'
-                        ? `ស្កេនលោតទឹកប្រាក់អូតូ (${dynamicAmountText})`
-                        : `Auto-fills ${dynamicAmountText} when scanned`}
+                        ? `ស្កេនលោតទឹកប្រាក់អូតូ (${activeAmountText})`
+                        : `Auto-fills ${activeAmountText} when scanned`}
                     </span>
                   </p>
                 )}
 
-                <p className="text-[11px] text-slate-500 mt-1.5 text-center">
-                  {ownerQr.bankName} · {ownerQr.accountNumber}
+                <p className="text-[11px] text-slate-500 mt-1.5 text-center font-mono-num">
+                  {ownerQr.bankName} ({payCurrency}) · {activeAccountNumber}
                 </p>
               </div>
             </div>
@@ -1050,15 +1135,15 @@ export function CheckoutModal({
               <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#090710] border border-white/10">
                 <div className="min-w-0">
                   <p className="text-xs text-slate-400">
-                    {ownerQr.bankName} · {ownerQr.accountName}
+                    {ownerQr.bankName} ({payCurrency}) · {ownerQr.accountName}
                   </p>
                   <p className="text-sm font-bold text-white font-mono-num">
-                    {ownerQr.accountNumber}
+                    {activeAccountNumber}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleCopy(ownerQr.accountNumber, 'acc')}
+                  onClick={() => handleCopy(activeAccountNumber, 'acc')}
                   className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-white/10 hover:bg-white/20 cursor-pointer shrink-0"
                 >
                   {copiedField === 'acc' ? (
@@ -1085,8 +1170,8 @@ export function CheckoutModal({
                     <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                       {lang === 'km'
-                        ? `តើអ្នកពិតជាបានស្កេនផ្ទេរប្រាក់ ${formatUsd(checkout.totalUsd)} ចូល ABA រួចរាល់ហើយមែនទេ? (បើមិនទាន់បង់លុយ ហាងនឹងមិនបញ្ចូលពេជ្រជូនទេ)`
-                        : `Have you already transferred ${formatUsd(checkout.totalUsd)} via ABA? Unpaid orders will not be delivered.`}
+                        ? `តើអ្នកពិតជាបានស្កេនផ្ទេរប្រាក់ ${activeAmountText} ចូល ABA រួចរាល់ហើយមែនទេ? (បើមិនទាន់បង់លុយ ហាងនឹងមិនបញ្ចូលពេជ្រជូនទេ)`
+                        : `Have you already transferred ${activeAmountText} via ABA? Unpaid orders will not be delivered.`}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">

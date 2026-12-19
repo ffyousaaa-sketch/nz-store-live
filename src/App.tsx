@@ -146,6 +146,12 @@ export default function App() {
           khrRate: Number(d.khrRate) || 4100,
           qrImageDataUrl: d.qrImageUrl ? String(d.qrImageUrl) : null,
           khqrPayload: d.khqrPayload ? String(d.khqrPayload) : '',
+          khrAccountNumber: d.khrAccountNumber
+            ? String(d.khrAccountNumber)
+            : DEFAULT_OWNER_QR.khrAccountNumber,
+          khrKhqrPayload: d.khrKhqrPayload
+            ? String(d.khrKhqrPayload)
+            : DEFAULT_OWNER_QR.khrKhqrPayload,
         });
       }
     } catch (err) {

@@ -449,6 +449,8 @@ export function AdminPanelModal({
       khrRate: rate,
       qrImageDataUrl: cfgDraft.qrImageDataUrl ? cfgDraft.qrImageDataUrl.slice(0, 120000) : null,
       khqrPayload: rawKhqr,
+      khrAccountNumber: cfgDraft.khrAccountNumber || DEFAULT_OWNER_QR.khrAccountNumber,
+      khrKhqrPayload: cfgDraft.khrKhqrPayload || DEFAULT_OWNER_QR.khrKhqrPayload,
     };
 
     setSavingCfg(true);

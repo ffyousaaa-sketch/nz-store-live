@@ -56,6 +56,8 @@ export interface OwnerQrConfig {
   khrRate: number;
   qrImageDataUrl: string | null;
   khqrPayload?: string;
+  khrAccountNumber?: string;
+  khrKhqrPayload?: string;
 }
 
 export interface OrderRecord {
@@ -440,6 +442,9 @@ export const DEFAULT_OWNER_QR: OwnerQrConfig = {
   khrRate: 4100,
   qrImageDataUrl: null,
   khqrPayload: '',
+  khrAccountNumber: '013 621 139',
+  khrKhqrPayload:
+    '00020101021129450016abaakhppxxx@abaa01090136211390208ABA Bank40600006abaP2P0112D3DA5E456494020901362113903090073698920404Dual5204599953031165802KH5909VISA LEAP6010Phnom Penh630424DC',
 };
 
 export function formatUsd(amount: number): string {
