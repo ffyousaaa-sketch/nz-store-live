@@ -152,9 +152,8 @@ export function CheckoutModal({
   const [savingQrCard, setSavingQrCard] = useState(false);
   const [payCurrency, setPayCurrency] = useState<'USD' | 'KHR'>('USD');
 
-  // Track per-order persistence, Telegram alerts, and stable KHQR generation
+  // Track per-order persistence and stable KHQR generation
   const savedOrderRef = useRef<string | null>(null);
-  const alertedCreatedRef = useRef<string | null>(null);
   const savePromiseRef = useRef<Promise<OrderRecord | null> | null>(null);
   const builtQrOrderRef = useRef<string | null>(null);
   const inFlightCheckRef = useRef(false);
@@ -273,7 +272,7 @@ export function CheckoutModal({
     return () => clearTimeout(timer);
   }, [cooldownSec]);
 
-  // Immediately record the order + alert Telegram as soon as KHQR Checkout opens
+  // Reset checkout state when a new KHQR Checkout opens (only persist once paid or confirmed)
   useEffect(() => {
     if (!checkout) return;
     setConfirmedOrder(null);
@@ -290,15 +289,7 @@ export function CheckoutModal({
     autoPollStoppedRef.current = false;
     autoCheckCountRef.current = 0;
     hiddenAtRef.current = null;
-
-    const docId = checkout.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (alertedCreatedRef.current !== docId) {
-      alertedCreatedRef.current = docId;
-      const previewOrder = buildOrderRecord(checkout);
-      sendTelegramAlert(previewOrder, 'created');
-      void persistOrderOnce(checkout, true);
-    }
-  }, [checkout, buildOrderRecord, persistOrderOnce, sendTelegramAlert]);
+  }, [checkout]);
 
   // Build unique EMVCo Dynamic KHQR per orderId + selected currency (USD $ or KHR ៛)
   useEffect(() => {
