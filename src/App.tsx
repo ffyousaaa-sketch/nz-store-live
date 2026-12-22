@@ -44,8 +44,6 @@ import {
   DiamondPackage,
   formatKhr,
   formatUsd,
-  GAME_AVATAR_CLASS,
-  GAME_AVATARS,
   GameId,
   GAMES,
   generateMockNickname,
@@ -58,6 +56,13 @@ import {
   PaymentMethodId,
   ShopProduct,
 } from './data/storeData';
+import santaClausImg from './assets/images/santa_claus_icy_1797928867058.jpg';
+import userFreefireIcon from './assets/images/user_freefire_icon.webp';
+import userMlbbIcon from './assets/images/user_mlbb_icon.webp';
+import userRobloxIcon from './assets/images/user_roblox_icon.jpg';
+import userCapcutIcon from './assets/images/user_capcut_icon.jpg';
+import userHaydayIcon from './assets/images/user_hayday_icon.jpg';
+import userHeroBanner from './assets/images/user_hero_banner.jpg';
 
 interface ToastItem {
   id: number;
@@ -757,18 +762,18 @@ export default function App() {
           {/* Featured Storefront Banner */}
           <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#0b0817] shadow-xl">
             <div className="relative w-full aspect-[16/9] sm:aspect-auto sm:h-[330px] lg:h-[370px] overflow-hidden bg-[#241028]">
-              {/* Seamless pastel-blue ambient backdrop for ultra-wide desktop screens */}
+              {/* Seamless ambient backdrop for ultra-wide desktop screens */}
               <img
-                src={currentGame.banner}
+                src={userHeroBanner}
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
                 className="hidden sm:block absolute inset-0 w-full h-full object-cover opacity-55 blur-xl scale-110 pointer-events-none"
               />
 
-              {/* Crisp unobstructed 16:9 NZ STORE custom banner */}
+              {/* Crisp unobstructed 16:9 salech.store custom winter banner */}
               <SafeImage
-                src={currentGame.banner}
+                src={userHeroBanner}
                 alt={currentGame.bannerAlt}
                 fallbackTitle={storeConfig.storeName}
                 className="relative z-10 w-full h-full object-cover sm:object-contain"
@@ -822,91 +827,179 @@ export default function App() {
             </div>
           </div>
 
-          {/* 6-Card Interactive Category Switcher */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
-            {(
-              [
-                {
-                  id: 'freefire' as ActiveTab,
-                  title: 'Free Fire',
-                  sub: lang === 'km' ? 'ពេជ្រ & Membership' : 'Diamonds & Pass',
-                  avatar: GAME_AVATARS.freefire,
-                  avatarClass: GAME_AVATAR_CLASS.freefire,
-                },
-                {
-                  id: 'mlbb' as ActiveTab,
-                  title: 'Mobile Legends',
-                  sub: lang === 'km' ? 'ពេជ្រ & Weekly Pass' : 'Diamonds & WDP',
-                  avatar: GAME_AVATARS.mlbb,
-                  avatarClass: GAME_AVATAR_CLASS.mlbb,
-                },
-                {
-                  id: 'roblox' as ActiveTab,
-                  title: 'Roblox',
-                  sub: lang === 'km' ? 'Robux & Gift Card' : 'Robux & Gift Card',
-                  avatar: GAME_AVATARS.roblox,
-                  avatarClass: GAME_AVATAR_CLASS.roblox,
-                },
-                {
-                  id: 'capcut' as ActiveTab,
-                  title: 'CapCut Pro',
-                  sub: lang === 'km' ? 'គណនី Pro ធានាពេញ' : 'Pro Account',
-                  avatar: GAME_AVATARS.capcut,
-                  avatarClass: GAME_AVATAR_CLASS.capcut,
-                },
-                {
-                  id: 'hayday' as ActiveTab,
-                  title: 'Hay Day',
-                  sub: lang === 'km' ? 'ពេជ្រ & Item' : 'Diamonds & Items',
-                  avatar: GAME_AVATARS.hayday,
-                  avatarClass: GAME_AVATAR_CLASS.hayday,
-                },
-                {
-                  id: 'shop' as ActiveTab,
-                  title: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop',
-                  sub: lang === 'km' ? 'មិនទាន់មានស្តុក' : 'Out of Stock',
-                  avatar: null,
-                  avatarClass: '',
-                },
-              ] as const
-            ).map(({ id, title, sub, avatar, avatarClass }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectTab(id)}
-                  className={`flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
-                    active
-                      ? 'border-[#ff1e8a] bg-gradient-to-br from-[#ff1e8a]/20 via-[#18122b] to-[#22d3ee]/10 shadow-lg shadow-[#ff1e8a]/15'
-                      : 'border-white/10 bg-[#141026]/85 hover:border-white/25 hover:bg-[#191430]'
-                  }`}
-                >
-                  {avatar ? (
-                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] overflow-hidden bg-[#090710] ring-1 ring-white/15 shrink-0 shadow-md">
+          {/* 6-Card Festive Category Switcher */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-cyan-200/85 bg-[#141026] shrink-0 shadow-md shadow-cyan-400/35 festive-santa-bob">
+                  <img
+                    src={santaClausImg}
+                    alt="Santa Claus"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover scale-[1.12]"
+                  />
+                </div>
+                <p className="text-sm sm:text-base font-extrabold text-white truncate">
+                  {lang === 'km'
+                    ? 'រីករាយបុណ្យណូអែល · ជ្រើសរើសហ្គេម'
+                    : 'Merry Christmas · Choose Your Game'}
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-cyan-200/90 whitespace-nowrap shrink-0">
+                {lang === 'km' ? 'បញ្ចុះតម្លៃពិសេស' : 'Holiday Picks'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-5 px-0.5 py-1 overflow-visible">
+              {(
+                [
+                  {
+                    id: 'freefire' as ActiveTab,
+                    title: 'Free Fire',
+                    sub: lang === 'km' ? 'ពេជ្រ & Membership' : 'Diamonds & Pass',
+                    avatar: userFreefireIcon,
+                    avatarClass:
+                      'w-full h-full object-contain scale-[1.06] drop-shadow-[0_4px_12px_rgba(34,211,238,0.35)]',
+                  },
+                  {
+                    id: 'mlbb' as ActiveTab,
+                    title: 'Mobile Legends',
+                    sub: lang === 'km' ? 'ពេជ្រ & Weekly Pass' : 'Diamonds & WDP',
+                    avatar: userMlbbIcon,
+                    avatarClass:
+                      'w-full h-full object-contain scale-[1.06] drop-shadow-[0_4px_12px_rgba(34,211,238,0.35)]',
+                  },
+                  {
+                    id: 'roblox' as ActiveTab,
+                    title: 'Roblox',
+                    sub: lang === 'km' ? 'Robux & Gift Card' : 'Robux & Gift Card',
+                    avatar: userRobloxIcon,
+                    avatarClass: 'w-full h-full object-cover object-center scale-[1.10]',
+                  },
+                  {
+                    id: 'capcut' as ActiveTab,
+                    title: 'CapCut Pro',
+                    sub: lang === 'km' ? 'គណនី Pro ធានាពេញ' : 'Pro Account',
+                    avatar: userCapcutIcon,
+                    avatarClass: 'w-full h-full object-cover object-center',
+                  },
+                  {
+                    id: 'hayday' as ActiveTab,
+                    title: 'Hay Day',
+                    sub: lang === 'km' ? 'ពេជ្រ & Item' : 'Diamonds & Items',
+                    avatar: userHaydayIcon,
+                    avatarClass: 'w-full h-full object-cover object-center scale-[1.04]',
+                  },
+                  {
+                    id: 'shop' as ActiveTab,
+                    title: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop',
+                    sub: lang === 'km' ? 'មិនទាន់មានស្តុក' : 'Out of Stock',
+                    avatar: null,
+                    avatarClass: '',
+                  },
+                ] as const
+              ).map(({ id, title, sub, avatar, avatarClass }, idx) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelectTab(id)}
+                    className={`relative overflow-hidden group flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 p-4 sm:p-5 min-h-[132px] sm:min-h-[124px] rounded-[22px] text-left border-2 transition-all cursor-pointer festive-card-sway festive-card-sway-${idx} ${
+                      active ? 'festive-card-active' : 'festive-card-idle'
+                    }`}
+                  >
+                    {/* Subtle holiday snow sparkle layer */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 festive-snow-dots opacity-55"
+                    />
+
+                    {/* Icon + mobile icy Santa row */}
+                    <div className="relative z-10 flex items-center justify-between w-full sm:w-auto gap-2">
+                      {avatar ? (
+                        id === 'capcut' ? (
+                          <div className="w-[60px] h-[60px] sm:w-[68px] sm:h-[68px] rounded-[18px] overflow-hidden bg-[#0b1f4d] ring-2 ring-cyan-200/80 shrink-0 shadow-lg shadow-cyan-400/25 transition-transform group-hover:scale-105">
+                            <img
+                              src={avatar}
+                              alt={title}
+                              referrerPolicy="no-referrer"
+                              className={avatarClass}
+                            />
+                          </div>
+                        ) : id === 'freefire' || id === 'mlbb' ? (
+                          <div className="w-[62px] h-[62px] sm:w-[70px] sm:h-[70px] rounded-full shrink-0 flex items-center justify-center transition-transform group-hover:scale-105">
+                            <img
+                              src={avatar}
+                              alt={title}
+                              referrerPolicy="no-referrer"
+                              className={avatarClass}
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-[60px] h-[60px] sm:w-[68px] sm:h-[68px] rounded-full overflow-hidden ring-2 ring-cyan-200/80 bg-[#0b1f4d] shrink-0 shadow-lg shadow-cyan-400/25 transition-transform group-hover:scale-105">
+                            <img
+                              src={avatar}
+                              alt={title}
+                              referrerPolicy="no-referrer"
+                              className={avatarClass}
+                            />
+                          </div>
+                        )
+                      ) : (
+                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[18px] bg-gradient-to-br from-[#ff1e8a]/35 to-[#22d3ee]/30 ring-2 ring-white/20 flex items-center justify-center shrink-0 shadow-lg transition-transform group-hover:scale-105">
+                          <ShoppingBag className="w-7 h-7 text-[#ff6db3]" aria-hidden="true" />
+                        </div>
+                      )}
+
+                      {/* Cute icy Santa Claus sticker (mobile top-right inside card) */}
+                      <div
+                        className={`sm:hidden w-11 h-11 rounded-full overflow-hidden bg-[#141026] shrink-0 shadow-md shadow-cyan-400/25 festive-santa-bob ${
+                          active
+                            ? 'ring-2 ring-cyan-200/95 opacity-100 scale-105'
+                            : 'ring-1 ring-cyan-300/50 opacity-90'
+                        }`}
+                      >
+                        <img
+                          src={santaClausImg}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover scale-[1.12]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Title & Subtitle */}
+                    <div className="relative z-10 min-w-0 flex-1 pr-0 sm:pr-12">
+                      <p className="text-[15px] sm:text-[17px] font-extrabold text-white leading-tight break-words">
+                        {title}
+                      </p>
+                      <p className="text-xs sm:text-[13px] text-slate-300/90 leading-snug mt-1">
+                        {sub}
+                      </p>
+                    </div>
+
+                    {/* Cute icy Santa Claus sticker (desktop/tablet right side) */}
+                    <div
+                      className={`hidden sm:block absolute right-3.5 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full overflow-hidden bg-[#141026] shadow-lg shadow-cyan-400/25 transition-transform duration-200 ${
+                        active
+                          ? 'ring-2 ring-cyan-200/95 opacity-100 scale-105'
+                          : 'ring-1 ring-cyan-300/50 opacity-85 group-hover:opacity-100 group-hover:scale-105'
+                      }`}
+                    >
                       <img
-                        src={avatar}
-                        alt={title}
+                        src={santaClausImg}
+                        alt=""
+                        aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className={avatarClass}
+                        className="w-full h-full object-cover scale-[1.12] festive-santa-bob"
                       />
                     </div>
-                  ) : (
-                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] bg-gradient-to-br from-[#ff1e8a]/30 to-[#22d3ee]/25 ring-1 ring-white/15 flex items-center justify-center shrink-0 shadow-md">
-                      <ShoppingBag className="w-5 h-5 text-[#ff5ca8]" aria-hidden="true" />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] sm:text-[14px] font-bold text-white leading-tight">
-                      {title}
-                    </p>
-                    <p className="text-[11px] sm:text-xs text-slate-400 leading-snug mt-0.5">
-                      {sub}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 

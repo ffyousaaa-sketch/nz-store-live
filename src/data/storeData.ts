@@ -80,7 +80,7 @@ export interface OrderRecord {
 
 export const KHR_RATE = 4100;
 
-const STORE_HERO_BANNER = '/assets/aistudio/IMG_20261214_194313_751_207c0e3d.jpg';
+const STORE_HERO_BANNER = '/assets/aistudio/05CA6AF9-C175-443B-BBC5-FD11783CD2CD_c3e47bc1.png';
 
 export const GAME_BANNERS: Record<GameId, string> = {
   freefire: STORE_HERO_BANNER,
@@ -91,19 +91,19 @@ export const GAME_BANNERS: Record<GameId, string> = {
 };
 
 export const GAME_AVATARS: Record<GameId, string> = {
-  freefire: '/assets/aistudio/Screenshot_20261214_164010_One_UI_Home_87ebbe06.jpg',
-  mlbb: '/assets/aistudio/Screenshot_20261216_065345_One_UI_Home_7cca1cd1.jpg',
-  roblox: '/assets/aistudio/Screenshot_20261214_163936_One_UI_Home_684b2215.jpg',
+  freefire: '/assets/aistudio/0CDA3916-10D7-4FB4-BE10-C472D37624B4_f1cb6f94.png',
+  mlbb: '/assets/aistudio/27691235-ECEF-486C-84BB-FDC576754387_18a8d798.png',
+  roblox: '/assets/aistudio/DC73C6B4-DB41-44F0-90EF-52FBD8C03380_b7360850.png',
   capcut: '/assets/aistudio/Screenshot_20261215_185501_One_UI_Home_9a74e8c8.jpg',
-  hayday: '/assets/aistudio/IMG_20261215_185445_343_bb38268a.jpg',
+  hayday: '/assets/aistudio/B112EDB7-D7B9-420B-A2E0-AFDAA27C76AB_93a06f89.png',
 };
 
 export const GAME_AVATAR_CLASS: Record<GameId, string> = {
-  freefire: 'w-full h-full object-cover object-center scale-[1.15]',
-  mlbb: 'w-full h-full object-cover object-center scale-[1.18]',
-  roblox: 'w-full h-full object-cover object-center scale-[1.2]',
+  freefire: 'w-full h-full object-contain scale-[1.06] drop-shadow-[0_4px_12px_rgba(34,211,238,0.35)]',
+  mlbb: 'w-full h-full object-contain scale-[1.06] drop-shadow-[0_4px_12px_rgba(34,211,238,0.35)]',
+  roblox: 'w-full h-full object-cover origin-[49%_54%] scale-[1.22]',
   capcut: 'w-full h-full object-cover object-top scale-[1.42] origin-[52%_55%]',
-  hayday: 'w-full h-full object-cover object-center',
+  hayday: 'w-full h-full object-cover origin-[50%_54%] scale-[1.15]',
 };
 
 export const GAMES: Record<GameId, GameConfig> = {

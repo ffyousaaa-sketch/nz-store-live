@@ -113,6 +113,87 @@
   animation-play-state: paused;
 }
 
+@keyframes festive-card-sway {
+  0%, 100% {
+    transform: rotate(-1.6deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.6deg) translateY(-3px);
+  }
+}
+
+@keyframes festive-santa-bob {
+  0%, 100% {
+    transform: rotate(-6deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-2.5px);
+  }
+}
+
+.festive-card-sway {
+  animation: festive-card-sway 4.2s ease-in-out infinite;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.festive-card-sway:hover,
+.festive-card-sway:focus-visible {
+  animation-play-state: paused;
+  transform: scale(1.025) translateY(-2px);
+}
+
+.festive-card-sway-0 { animation-duration: 3.9s; animation-delay: 0s; }
+.festive-card-sway-1 { animation-duration: 4.4s; animation-delay: -0.9s; }
+.festive-card-sway-2 { animation-duration: 4.1s; animation-delay: -1.7s; }
+.festive-card-sway-3 { animation-duration: 4.6s; animation-delay: -0.5s; }
+.festive-card-sway-4 { animation-duration: 3.8s; animation-delay: -2.2s; }
+.festive-card-sway-5 { animation-duration: 4.3s; animation-delay: -1.2s; }
+
+.festive-santa-bob {
+  animation: festive-santa-bob 3.2s ease-in-out infinite;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.festive-card-active {
+  border-color: #ff2d8f;
+  background:
+    radial-gradient(circle at 88% 20%, rgba(251, 191, 36, 0.2) 0%, transparent 45%),
+    radial-gradient(circle at 12% 10%, rgba(225, 29, 72, 0.28) 0%, transparent 50%),
+    linear-gradient(135deg, rgba(255, 30, 138, 0.24) 0%, #19112b 58%, rgba(34, 211, 238, 0.14) 100%);
+  box-shadow:
+    0 12px 30px -6px rgba(255, 30, 138, 0.35),
+    0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+}
+
+.festive-card-idle {
+  border-color: rgba(255, 255, 255, 0.14);
+  background:
+    radial-gradient(circle at 90% 15%, rgba(225, 29, 72, 0.16) 0%, transparent 48%),
+    linear-gradient(155deg, rgba(28, 20, 48, 0.94) 0%, rgba(16, 12, 30, 0.96) 100%);
+  box-shadow:
+    0 8px 22px -8px rgba(0, 0, 0, 0.55),
+    0 1px 0 0 rgba(255, 255, 255, 0.08) inset;
+}
+
+.festive-card-idle:hover {
+  border-color: rgba(255, 77, 166, 0.55);
+  background:
+    radial-gradient(circle at 88% 18%, rgba(251, 191, 36, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 12% 12%, rgba(225, 29, 72, 0.2) 0%, transparent 50%),
+    linear-gradient(155deg, rgba(35, 24, 58, 0.96) 0%, rgba(20, 14, 38, 0.98) 100%);
+}
+
+.festive-snow-dots {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.55) 1px, transparent 1.5px),
+    radial-gradient(rgba(254, 240, 138, 0.45) 1px, transparent 1.5px),
+    radial-gradient(rgba(255, 255, 255, 0.35) 1.5px, transparent 2px);
+  background-size: 64px 64px, 90px 90px, 110px 110px;
+  background-position: 10px 12px, 42px 26px, 24px 48px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
