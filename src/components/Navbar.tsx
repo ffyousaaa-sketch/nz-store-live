@@ -30,13 +30,7 @@ export function Navbar({
     { id: 'shop', label: lang === 'km' ? 'ទំនិញអនឡាញ' : 'Online Shop' },
   ];
 
-  const primaryLabel = isAdmin
-    ? lang === 'km'
-      ? 'គ្រប់គ្រងហាង'
-      : 'Admin Panel'
-    : lang === 'km'
-      ? 'ប្រវត្តិបញ្ជាទិញ'
-      : 'My Orders';
+  const primaryLabel = lang === 'km' ? 'គ្រប់គ្រងហាង' : 'Admin Panel';
 
   const handleNavSelect = (id: ActiveTab) => {
     onSelectTab(id);
@@ -81,13 +75,15 @@ export function Navbar({
 
         {/* Zone 3: 1 primary action + mobile menu trigger */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onPrimaryAction}
-            className="hidden sm:inline-flex items-center justify-center min-h-10 px-4 py-2 text-sm font-semibold text-white bg-[#ff1e8a] hover:bg-[#d9046c] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22d3ee]"
-          >
-            {primaryLabel}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onPrimaryAction}
+              className="hidden sm:inline-flex items-center justify-center min-h-10 px-4 py-2 text-sm font-semibold text-white bg-[#ff1e8a] hover:bg-[#d9046c] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22d3ee]"
+            >
+              {primaryLabel}
+            </button>
+          )}
 
           <button
             type="button"
@@ -120,18 +116,20 @@ export function Navbar({
               </button>
             ))}
           </div>
-          <div className="pt-2 border-t border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onPrimaryAction();
-              }}
-              className="w-full min-h-11 px-4 py-2.5 text-sm font-semibold text-white bg-[#ff1e8a] hover:bg-[#d9046c] rounded-lg cursor-pointer"
-            >
-              {primaryLabel}
-            </button>
-          </div>
+          {isAdmin && (
+            <div className="pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onPrimaryAction();
+                }}
+                className="w-full min-h-11 px-4 py-2.5 text-sm font-semibold text-white bg-[#ff1e8a] hover:bg-[#d9046c] rounded-lg cursor-pointer"
+              >
+                {primaryLabel}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </header>

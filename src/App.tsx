@@ -435,8 +435,6 @@ export default function App() {
   const handleNavbarPrimaryAction = () => {
     if (isAdmin) {
       setAdminOpen(true);
-    } else {
-      setHistoryOpen(true);
     }
   };
 
@@ -722,16 +720,18 @@ export default function App() {
                 <span>{lang === 'km' ? 'English' : 'ភាសាខ្មែរ'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(true)}
-                className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer whitespace-nowrap"
-              >
-                <History className="w-3.5 h-3.5 text-[#ff5ca8]" aria-hidden="true" />
-                <span>
-                  {lang === 'km' ? 'ប្រវត្តិបញ្ជាទិញ' : 'My Orders'} ({(user ? orders : guestOrders).length})
-                </span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer whitespace-nowrap"
+                >
+                  <History className="w-3.5 h-3.5 text-[#ff5ca8]" aria-hidden="true" />
+                  <span>
+                    {lang === 'km' ? 'ប្រវត្តិបញ្ជាទិញ' : 'My Orders'} ({(user ? orders : guestOrders).length})
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1594,13 +1594,15 @@ export default function App() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="text-slate-300 hover:text-white cursor-pointer"
-            >
-              {lang === 'km' ? 'ប្រវត្តិការបញ្ជាទិញ' : 'My Orders'}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                {lang === 'km' ? 'ប្រវត្តិការបញ្ជាទិញ' : 'My Orders'}
+              </button>
+            )}
             <span
               onClick={handleSecretFooterTap}
               className="select-none"
@@ -1691,15 +1693,17 @@ export default function App() {
         onToast={pushToast}
       />
 
-      <OrderHistoryModal
-        open={historyOpen}
-        lang={lang}
-        user={user}
-        orders={user ? orders : guestOrders}
-        khrRate={storeConfig.khrRate}
-        onClose={() => setHistoryOpen(false)}
-        onToast={pushToast}
-      />
+      {isAdmin && (
+        <OrderHistoryModal
+          open={historyOpen}
+          lang={lang}
+          user={user}
+          orders={user ? orders : guestOrders}
+          khrRate={storeConfig.khrRate}
+          onClose={() => setHistoryOpen(false)}
+          onToast={pushToast}
+        />
+      )}
 
       <BackgroundMusicPlayer lang={lang} />
     </div>
