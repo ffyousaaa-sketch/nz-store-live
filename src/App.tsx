@@ -37,6 +37,7 @@ import { Navbar } from './components/Navbar';
 import { OrderHistoryModal } from './components/OrderHistoryModal';
 import { SafeImage } from './components/SafeImage';
 import { ShopCatalog } from './components/ShopCatalog';
+import { SnowfallOverlay } from './components/SnowfallOverlay';
 import {
   ActiveTab,
   CartItem,
@@ -651,7 +652,10 @@ export default function App() {
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div id="top" className="min-h-screen flex flex-col">
+    <div id="top" className="min-h-screen flex flex-col relative">
+      {/* Gentle Creamy-Winter Falling Snow Overlay */}
+      <SnowfallOverlay />
+
       {/* Toast Notifications */}
       <div
         aria-live="polite"
@@ -839,13 +843,13 @@ export default function App() {
                     className="w-full h-full object-cover scale-[1.12]"
                   />
                 </div>
-                <p className="text-sm sm:text-base font-extrabold text-white truncate">
+                <p className="text-sm sm:text-base font-extrabold text-white truncate drop-shadow-[0_1px_6px_rgba(40,14,36,0.55)]">
                   {lang === 'km'
                     ? 'រីករាយបុណ្យណូអែល · ជ្រើសរើសហ្គេម'
                     : 'Merry Christmas · Choose Your Game'}
                 </p>
               </div>
-              <span className="text-xs font-semibold text-cyan-200/90 whitespace-nowrap shrink-0">
+              <span className="text-xs font-semibold text-cyan-100 whitespace-nowrap shrink-0 drop-shadow-[0_1px_6px_rgba(40,14,36,0.55)]">
                 {lang === 'km' ? 'បញ្ចុះតម្លៃពិសេស' : 'Holiday Picks'}
               </span>
             </div>
@@ -1579,7 +1583,7 @@ export default function App() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-white/10 bg-[#090710]">
+      <footer className="border-t border-pink-200/20 bg-[#28162f]/80 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-400">
           <div className="space-y-1">
             <p className="text-sm font-extrabold text-white">{storeConfig.storeName}</p>
