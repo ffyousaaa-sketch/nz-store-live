@@ -18,6 +18,17 @@
   body {
     min-height: 100vh;
     background-color: #4a2a47;
+    position: relative;
+    letter-spacing: 0.01em;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: #4a2a47;
     background-image:
       radial-gradient(ellipse 68% 52% at 16% 8%, rgba(255, 198, 224, 0.44) 0%, transparent 65%),
       radial-gradient(ellipse 62% 48% at 86% 12%, rgba(186, 230, 253, 0.36) 0%, transparent 65%),
@@ -25,8 +36,7 @@
       radial-gradient(ellipse 58% 45% at 94% 64%, rgba(165, 225, 255, 0.28) 0%, transparent 65%),
       radial-gradient(ellipse 72% 46% at 50% 96%, rgba(251, 207, 232, 0.28) 0%, transparent 65%),
       linear-gradient(160deg, #5d2e4e 0%, #7c3f63 26%, #4a4575 56%, #294c72 84%, #3d2c52 100%);
-    background-attachment: fixed;
-    letter-spacing: 0.01em;
+    transform: translateZ(0);
   }
 
   h1, h2, h3, h4 {
@@ -46,11 +56,17 @@
 }
 
 .surface-panel {
-  background: rgba(34, 17, 42, 0.78);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(34, 17, 42, 0.86);
   border: 1px solid rgba(255, 220, 240, 0.18);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+}
+
+@media (min-width: 768px) {
+  .surface-panel {
+    background: rgba(34, 17, 42, 0.78);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
 }
 
 .surface-elevated {
@@ -166,11 +182,9 @@
   background:
     radial-gradient(circle at 88% 20%, rgba(186, 230, 253, 0.24) 0%, transparent 48%),
     radial-gradient(circle at 12% 10%, rgba(255, 130, 190, 0.34) 0%, transparent 52%),
-    linear-gradient(135deg, rgba(255, 92, 168, 0.32) 0%, rgba(44, 21, 52, 0.86) 58%, rgba(56, 189, 248, 0.24) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+    linear-gradient(135deg, rgba(255, 92, 168, 0.34) 0%, rgba(44, 21, 52, 0.92) 58%, rgba(56, 189, 248, 0.24) 100%);
   box-shadow:
-    0 12px 30px -6px rgba(255, 92, 168, 0.42),
+    0 10px 24px -6px rgba(255, 92, 168, 0.38),
     0 0 0 1px rgba(255, 240, 248, 0.22) inset;
 }
 
@@ -179,12 +193,21 @@
   background:
     radial-gradient(circle at 90% 15%, rgba(186, 230, 253, 0.16) 0%, transparent 48%),
     radial-gradient(circle at 12% 12%, rgba(255, 182, 213, 0.18) 0%, transparent 50%),
-    linear-gradient(155deg, rgba(48, 25, 58, 0.82) 0%, rgba(30, 20, 48, 0.86) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+    linear-gradient(155deg, rgba(48, 25, 58, 0.9) 0%, rgba(30, 20, 48, 0.92) 100%);
   box-shadow:
-    0 8px 22px -8px rgba(24, 10, 32, 0.5),
+    0 6px 18px -6px rgba(24, 10, 32, 0.45),
     0 1px 0 0 rgba(255, 235, 245, 0.14) inset;
+}
+
+@media (min-width: 768px) {
+  .festive-card-active {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .festive-card-idle {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }
 
 .festive-card-idle:hover {
@@ -192,7 +215,7 @@
   background:
     radial-gradient(circle at 88% 18%, rgba(186, 230, 253, 0.22) 0%, transparent 48%),
     radial-gradient(circle at 12% 12%, rgba(255, 150, 200, 0.26) 0%, transparent 52%),
-    linear-gradient(155deg, rgba(60, 30, 70, 0.88) 0%, rgba(34, 24, 58, 0.9) 100%);
+    linear-gradient(155deg, rgba(60, 30, 70, 0.92) 0%, rgba(34, 24, 58, 0.94) 100%);
 }
 
 .festive-snow-dots {
@@ -220,8 +243,7 @@
   position: absolute;
   top: -20px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #e0f2fe 65%, rgba(255, 255, 255, 0.2) 100%);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+  background: #f0f9ff;
   animation-name: snowfall-drift;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
@@ -233,7 +255,6 @@
   top: -24px;
   line-height: 1;
   color: #f0f9ff;
-  text-shadow: 0 0 8px rgba(186, 230, 253, 0.85), 0 0 2px rgba(255, 255, 255, 0.9);
   animation-name: snowfall-drift;
   animation-timing-function: linear;
   animation-iteration-count: infinite;

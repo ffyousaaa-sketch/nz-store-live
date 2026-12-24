@@ -72,7 +72,12 @@ async function testConnection() {
   }
 }
 
-testConnection();
+// Delay the diagnostic connection probe so it doesn't compete with initial catalog reads
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void testConnection();
+  }, 4000);
+}
 
 /**
  * Compresses an uploaded QR image on a canvas to stay well under the Firestore 120KB string cap

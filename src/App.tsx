@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   CheckCircle2,
   Gem,
   Globe,
   History,
+  Loader2,
   LogOut,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   UserCheck,
@@ -30,11 +33,9 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { AdminPanelModal } from './components/AdminPanelModal';
 import { BackgroundMusicPlayer } from './components/BackgroundMusicPlayer';
-import { CheckoutModal, PendingCheckout } from './components/CheckoutModal';
+import type { PendingCheckout } from './components/CheckoutModal';
 import { Navbar } from './components/Navbar';
-import { OrderHistoryModal } from './components/OrderHistoryModal';
 import { SafeImage } from './components/SafeImage';
 import { ShopCatalog } from './components/ShopCatalog';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
@@ -57,13 +58,23 @@ import {
   PaymentMethodId,
   ShopProduct,
 } from './data/storeData';
-import santaClausImg from './assets/images/santa_claus_icy_1797928867058.jpg';
+import santaClausImg from './assets/images/snowman_icy_cute_opt.jpg';
 import userFreefireIcon from './assets/images/user_freefire_icon.webp';
 import userMlbbIcon from './assets/images/user_mlbb_icon.webp';
 import userRobloxIcon from './assets/images/user_roblox_icon.jpg';
 import userCapcutIcon from './assets/images/user_capcut_icon.jpg';
 import userHaydayIcon from './assets/images/user_hayday_icon.jpg';
 import userHeroBanner from './assets/images/user_hero_banner.jpg';
+
+const AdminPanelModal = lazy(() =>
+  import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
+);
+const CheckoutModal = lazy(() =>
+  import('./components/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+);
+const OrderHistoryModal = lazy(() =>
+  import('./components/OrderHistoryModal').then((m) => ({ default: m.OrderHistoryModal }))
+);
 
 interface ToastItem {
   id: number;
@@ -78,20 +89,104 @@ const DEFAULT_PACKAGES_BY_GAME: Record<GameId, DiamondPackage[]> = {
   hayday: GAMES.hayday.packages,
 };
 
+const EMPTY_PACKAGES_BY_GAME: Record<GameId, DiamondPackage[]> = {
+  freefire: [],
+  mlbb: [],
+  roblox: [],
+  capcut: [],
+  hayday: [],
+};
+
+const CATALOG_CACHE_KEY = 'nz_live_catalog_v1';
+
+interface CachedCatalog {
+  storeConfig?: OwnerQrConfig;
+  packagesByGame: Record<GameId, DiamondPackage[]>;
+  shopProducts?: ShopProduct[];
+  savedAt: number;
+}
+
+const VALID_GAME_IDS: GameId[] = ['freefire', 'mlbb', 'roblox', 'capcut', 'hayday'];
+
+function readCachedCatalog(): CachedCatalog | null {
+  try {
+    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedCatalog>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.packagesByGame) return null;
+    const pkgs = parsed.packagesByGame;
+    const hasAnyPackage = VALID_GAME_IDS.some(
+      (gId) => Array.isArray(pkgs[gId]) && pkgs[gId].length > 0
+    );
+    if (!hasAnyPackage) return null;
+    return {
+      storeConfig: parsed.storeConfig,
+      packagesByGame: {
+        freefire: Array.isArray(pkgs.freefire) ? pkgs.freefire : [],
+        mlbb: Array.isArray(pkgs.mlbb) ? pkgs.mlbb : [],
+        roblox: Array.isArray(pkgs.roblox) ? pkgs.roblox : [],
+        capcut: Array.isArray(pkgs.capcut) ? pkgs.capcut : [],
+        hayday: Array.isArray(pkgs.hayday) ? pkgs.hayday : [],
+      },
+      shopProducts: Array.isArray(parsed.shopProducts) ? parsed.shopProducts : undefined,
+      savedAt: Number(parsed.savedAt) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCatalog(data: CachedCatalog): void {
+  try {
+    const safeStoreConfig = data.storeConfig
+      ? {
+          ...data.storeConfig,
+          qrImageDataUrl:
+            data.storeConfig.qrImageDataUrl && data.storeConfig.qrImageDataUrl.length < 40000
+              ? data.storeConfig.qrImageDataUrl
+              : null,
+        }
+      : undefined;
+    localStorage.setItem(
+      CATALOG_CACHE_KEY,
+      JSON.stringify({
+        storeConfig: safeStoreConfig,
+        packagesByGame: data.packagesByGame,
+        shopProducts: data.shopProducts,
+        savedAt: data.savedAt,
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>('km');
   const [activeTab, setActiveTab] = useState<ActiveTab>('freefire');
+  const activeTabRef = useRef<ActiveTab>('freefire');
+  activeTabRef.current = activeTab;
 
   // Auth state
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Live cloud catalog state (falls back cleanly to defaults if DB not seeded yet)
-  const [storeConfig, setStoreConfig] = useState<OwnerQrConfig>(DEFAULT_OWNER_QR);
-  const [packagesByGame, setPackagesByGame] =
-    useState<Record<GameId, DiamondPackage[]>>(DEFAULT_PACKAGES_BY_GAME);
-  const [shopProducts, setShopProducts] = useState<ShopProduct[]>(ONLINE_PRODUCTS);
+  // Instant cache hydration from the last verified live Firestore snapshot (never old hardcoded defaults)
+  const [initialCache] = useState<CachedCatalog | null>(() => readCachedCatalog());
+  const [storeConfig, setStoreConfig] = useState<OwnerQrConfig>(
+    () => initialCache?.storeConfig || DEFAULT_OWNER_QR
+  );
+  const [packagesByGame, setPackagesByGame] = useState<Record<GameId, DiamondPackage[]>>(
+    () => initialCache?.packagesByGame || EMPTY_PACKAGES_BY_GAME
+  );
+  const [shopProducts, setShopProducts] = useState<ShopProduct[]>(
+    () => initialCache?.shopProducts || ONLINE_PRODUCTS
+  );
+  // Checkout stays locked until live Firestore prices are confirmed on this visit
+  const [pricesVerified, setPricesVerified] = useState(false);
+  const [pricesLoading, setPricesLoading] = useState(true);
+  const [pricesError, setPricesError] = useState(false);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [guestOrders, setGuestOrders] = useState<OrderRecord[]>(() => {
     try {
@@ -112,7 +207,12 @@ export default function App() {
   const [serverRegion, setServerRegion] = useState('SG / KH');
   const [verifiedName, setVerifiedName] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [selectedPackageId, setSelectedPackageId] = useState<string>(GAMES.freefire.packages[2].id);
+  const [selectedPackageId, setSelectedPackageId] = useState<string>(
+    () =>
+      initialCache?.packagesByGame?.freefire?.[2]?.id ||
+      initialCache?.packagesByGame?.freefire?.[0]?.id ||
+      ''
+  );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('aba');
 
   // Online shop cart state
@@ -125,6 +225,10 @@ export default function App() {
   const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const footerTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
+  const storeConfigRef = useRef<OwnerQrConfig>(storeConfig);
+  storeConfigRef.current = storeConfig;
+  const shopProductsRef = useRef<ShopProduct[]>(shopProducts);
+  shopProductsRef.current = shopProducts;
 
   const pushToast = useCallback((message: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -134,15 +238,25 @@ export default function App() {
     }, 3200);
   }, []);
 
-  // Load public catalog & store config from Firestore (one-time reads for quota efficiency)
+  // Load public catalog & store config from Firestore in parallel for faster startup
   const loadPublicCatalog = useCallback(async () => {
-    try {
-      const cfgSnap = await getDoc(doc(db, 'storeConfig', 'public'));
+    setPricesLoading(true);
+    setPricesError(false);
+
+    const [cfgRes, pkgRes, prodRes] = await Promise.allSettled([
+      getDoc(doc(db, 'storeConfig', 'public')),
+      getDocs(query(collection(db, 'packages'), limit(100))),
+      getDocs(query(collection(db, 'products'), limit(50))),
+    ]);
+
+    let nextStoreConfig: OwnerQrConfig = storeConfigRef.current;
+    if (cfgRes.status === 'fulfilled') {
+      const cfgSnap = cfgRes.value;
       if (cfgSnap.exists()) {
         const d = cfgSnap.data();
         const rawPhone = d.phone !== undefined ? String(d.phone).trim() : DEFAULT_OWNER_QR.phone;
         const resolvedPhone = rawPhone === '012 998 450' ? DEFAULT_OWNER_QR.phone : rawPhone;
-        setStoreConfig({
+        nextStoreConfig = {
           storeName: String(d.storeName || DEFAULT_OWNER_QR.storeName),
           bankName: String(d.bankName || DEFAULT_OWNER_QR.bankName),
           accountName: String(d.accountName || DEFAULT_OWNER_QR.accountName),
@@ -158,14 +272,51 @@ export default function App() {
           khrKhqrPayload: d.khrKhqrPayload
             ? String(d.khrKhqrPayload)
             : DEFAULT_OWNER_QR.khrKhqrPayload,
-        });
+        };
+        setStoreConfig(nextStoreConfig);
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, 'storeConfig/public');
+    } else {
+      handleFirestoreError(cfgRes.reason, OperationType.GET, 'storeConfig/public');
     }
 
-    try {
-      const pkgSnap = await getDocs(query(collection(db, 'packages'), limit(100)));
+    let nextProducts: ShopProduct[] = shopProductsRef.current;
+    if (prodRes.status === 'fulfilled') {
+      const prodSnap = prodRes.value;
+      if (!prodSnap.empty) {
+        const loadedProducts = prodSnap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              name: { km: String(d.nameKm || ''), en: String(d.nameEn || '') },
+              category: { km: String(d.categoryKm || ''), en: String(d.categoryEn || '') },
+              description: {
+                km: String(d.descriptionKm || ''),
+                en: String(d.descriptionEn || ''),
+              },
+              priceUsd: Number(d.priceUsd || 0),
+              stockText: { km: String(d.stockTextKm || ''), en: String(d.stockTextEn || '') },
+              iconKey: (d.iconKey as ShopProduct['iconKey']) || 'cooler',
+              sortOrder: Number(d.sortOrder ?? 999),
+              active: d.active !== false,
+            };
+          })
+          .filter((p) => p.active)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+        if (loadedProducts.length > 0) {
+          nextProducts = loadedProducts;
+          setShopProducts(loadedProducts);
+        }
+      }
+    } else {
+      handleFirestoreError(prodRes.reason, OperationType.LIST, 'products');
+    }
+
+    if (pkgRes.status === 'fulfilled') {
+      const pkgSnap = pkgRes.value;
+      let nextPackages: Record<GameId, DiamondPackage[]> = DEFAULT_PACKAGES_BY_GAME;
+
       if (!pkgSnap.empty) {
         const grouped: Record<GameId, (DiamondPackage & { sortOrder: number })[]> = {
           freefire: [],
@@ -211,7 +362,7 @@ export default function App() {
           });
         });
 
-        setPackagesByGame({
+        nextPackages = {
           freefire:
             grouped.freefire.length > 0
               ? grouped.freefire.sort((a, b) => a.sortOrder - b.sortOrder)
@@ -232,43 +383,37 @@ export default function App() {
             grouped.hayday.length > 0
               ? grouped.hayday.sort((a, b) => a.sortOrder - b.sortOrder)
               : GAMES.hayday.packages,
-        });
+        };
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'packages');
+
+      setPackagesByGame(nextPackages);
+      const currentTab = activeTabRef.current;
+      const gId: GameId = currentTab === 'shop' ? 'freefire' : currentTab;
+      const liveList = nextPackages[gId];
+      if (liveList.length > 0) {
+        setSelectedPackageId((prevId) =>
+          liveList.some((p) => p.id === prevId)
+            ? prevId
+            : liveList[2]?.id || liveList[0]?.id || ''
+        );
+      }
+
+      writeCachedCatalog({
+        storeConfig: nextStoreConfig,
+        packagesByGame: nextPackages,
+        shopProducts: nextProducts,
+        savedAt: Date.now(),
+      });
+
+      setPricesVerified(true);
+      setPricesError(false);
+    } else {
+      handleFirestoreError(pkgRes.reason, OperationType.LIST, 'packages');
+      setPricesVerified(false);
+      setPricesError(true);
     }
 
-    try {
-      const prodSnap = await getDocs(query(collection(db, 'products'), limit(50)));
-      if (!prodSnap.empty) {
-        const loadedProducts = prodSnap.docs
-          .map((docSnap) => {
-            const d = docSnap.data();
-            return {
-              id: docSnap.id,
-              name: { km: String(d.nameKm || ''), en: String(d.nameEn || '') },
-              category: { km: String(d.categoryKm || ''), en: String(d.categoryEn || '') },
-              description: {
-                km: String(d.descriptionKm || ''),
-                en: String(d.descriptionEn || ''),
-              },
-              priceUsd: Number(d.priceUsd || 0),
-              stockText: { km: String(d.stockTextKm || ''), en: String(d.stockTextEn || '') },
-              iconKey: (d.iconKey as ShopProduct['iconKey']) || 'cooler',
-              sortOrder: Number(d.sortOrder ?? 999),
-              active: d.active !== false,
-            };
-          })
-          .filter((p) => p.active)
-          .sort((a, b) => a.sortOrder - b.sortOrder);
-
-        if (loadedProducts.length > 0) {
-          setShopProducts(loadedProducts);
-        }
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'products');
-    }
+    setPricesLoading(false);
   }, []);
 
   // Auth listener
@@ -462,8 +607,9 @@ export default function App() {
   const currentGameId: GameId = activeTab === 'shop' ? 'freefire' : activeTab;
   const currentGame = GAMES[currentGameId];
   const currentPackages = packagesByGame[currentGameId];
-  const selectedPackage: DiamondPackage =
+  const selectedPackage: DiamondPackage | undefined =
     currentPackages.find((p) => p.id === selectedPackageId) || currentPackages[0];
+  const isCheckoutLocked = !pricesVerified || !selectedPackage;
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
@@ -516,6 +662,14 @@ export default function App() {
   };
 
   const handleProceedTopupCheckout = () => {
+    if (!pricesVerified || !selectedPackage) {
+      pushToast(
+        lang === 'km'
+          ? 'សូមរង់ចាំបន្តិច! កំពុងទាញយកតម្លៃពេជ្រថ្មីបំផុត...'
+          : 'Please wait while we load the latest live prices...'
+      );
+      return;
+    }
     const trimmed = playerId.trim();
     if (!trimmed) {
       setAccountError(
@@ -780,6 +934,9 @@ export default function App() {
                 src={userHeroBanner}
                 alt={currentGame.bannerAlt}
                 fallbackTitle={storeConfig.storeName}
+                fetchPriority="high"
+                loading="eager"
+                decoding="async"
                 className="relative z-10 w-full h-full object-cover sm:object-contain"
               />
             </div>
@@ -838,9 +995,9 @@ export default function App() {
                 <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-cyan-200/85 bg-[#141026] shrink-0 shadow-md shadow-cyan-400/35 festive-santa-bob">
                   <img
                     src={santaClausImg}
-                    alt="Santa Claus"
+                    alt="Snowman"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover scale-[1.12]"
+                    className="w-full h-full object-cover scale-[1.28]"
                   />
                 </div>
                 <p className="text-sm sm:text-base font-extrabold text-white truncate drop-shadow-[0_1px_6px_rgba(40,14,36,0.55)]">
@@ -956,7 +1113,7 @@ export default function App() {
                         </div>
                       )}
 
-                      {/* Cute icy Santa Claus sticker (mobile top-right inside card) */}
+                      {/* Cute icy Snowman sticker (mobile top-right inside card) */}
                       <div
                         className={`sm:hidden w-11 h-11 rounded-full overflow-hidden bg-[#141026] shrink-0 shadow-md shadow-cyan-400/25 festive-santa-bob ${
                           active
@@ -969,7 +1126,7 @@ export default function App() {
                           alt=""
                           aria-hidden="true"
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover scale-[1.12]"
+                          className="w-full h-full object-cover scale-[1.28]"
                         />
                       </div>
                     </div>
@@ -984,7 +1141,7 @@ export default function App() {
                       </p>
                     </div>
 
-                    {/* Cute icy Santa Claus sticker (desktop/tablet right side) */}
+                    {/* Cute icy Snowman sticker (desktop/tablet right side) */}
                     <div
                       className={`hidden sm:block absolute right-3.5 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full overflow-hidden bg-[#141026] shadow-lg shadow-cyan-400/25 transition-transform duration-200 ${
                         active
@@ -997,7 +1154,7 @@ export default function App() {
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover scale-[1.12] festive-santa-bob"
+                        className="w-full h-full object-cover scale-[1.28] festive-santa-bob"
                       />
                     </div>
                   </button>
@@ -1219,9 +1376,16 @@ export default function App() {
                               : '02. Select Top-Up Package'}
                     </h2>
                     <div className="flex items-center gap-3">
-                      <span className="text-xs text-slate-400 font-mono-num">
-                        1 USD = {storeConfig.khrRate.toLocaleString('en-US')} KHR
-                      </span>
+                      {pricesVerified || currentPackages.length > 0 ? (
+                        <span className="text-xs text-slate-400 font-mono-num">
+                          1 USD = {storeConfig.khrRate.toLocaleString('en-US')} KHR
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-cyan-200/80">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          {lang === 'km' ? 'កំពុងទាញតម្លៃ...' : 'Loading prices...'}
+                        </span>
+                      )}
                       {isAdmin && (
                         <button
                           type="button"
@@ -1234,13 +1398,93 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                  {pricesError && !pricesVerified && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-400/35 bg-rose-500/12 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 text-sm text-rose-100">
+                        <AlertCircle className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                        <p className="leading-relaxed">
+                          {lang === 'km'
+                            ? 'មិនអាចទាញយកតម្លៃថ្មីពីហាងបានទេ។ ដើម្បីការពារការបង់លុយខុសតម្លៃ សូមចុចព្យាយាមម្តងទៀត។'
+                            : 'Could not load the latest store prices. Checkout is paused to prevent wrong payments — please retry.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={loadPublicCatalog}
+                        disabled={pricesLoading}
+                        className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${pricesLoading ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{lang === 'km' ? 'ព្យាយាមម្តងទៀត' : 'Retry'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {!pricesVerified && pricesLoading && currentPackages.length > 0 && (
+                    <div className="flex items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-300/25 px-3.5 py-2.5 text-xs font-medium text-cyan-100">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#22d3ee]" aria-hidden="true" />
+                      <span>
+                        {lang === 'km'
+                          ? 'កំពុងផ្ទៀងផ្ទាត់តម្លៃថ្មីបំផុតពីហាង... សូមរង់ចាំបន្តិចមុនបង់ប្រាក់'
+                          : 'Verifying latest live prices from the store before checkout...'}
+                      </span>
+                    </div>
+                  )}
+
+                  {!pricesVerified && currentPackages.length === 0 ? (
+                    pricesError ? null : (
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-cyan-100">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#22d3ee] shrink-0" aria-hidden="true" />
+                          <span>
+                            {lang === 'km'
+                              ? 'កំពុងទាញយកតម្លៃពេជ្រថ្មីបំផុតពីហាង... សូមរង់ចាំបន្តិច'
+                              : 'Loading the latest live prices from the store...'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                          {Array.from({ length: 8 }).map((_, idx) => (
+                            <div
+                              key={idx}
+                              aria-hidden="true"
+                              className="rounded-xl p-4 border border-white/10 bg-[#0f0b1f]/80 space-y-3 animate-pulse"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="w-5 h-5 rounded-md bg-white/15" />
+                                <div className="h-3 w-12 rounded bg-white/10" />
+                              </div>
+                              <div className="space-y-2">
+                                <div className="h-4 w-3/4 rounded bg-white/15" />
+                                <div className="h-3 w-1/2 rounded bg-white/10" />
+                              </div>
+                              <div className="pt-2.5 border-t border-white/10 space-y-1.5">
+                                <div className="h-5 w-16 rounded bg-[#22d3ee]/20" />
+                                <div className="h-3 w-20 rounded bg-white/10" />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  ) : (
+                  <div
+                    className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 transition-opacity ${
+                      !pricesVerified ? 'opacity-70 pointer-events-none select-none' : ''
+                    }`}
+                  >
                     {currentPackages.map((pkg) => {
-                      const isSelected = selectedPackage.id === pkg.id;
+                      const isSelected = selectedPackage?.id === pkg.id;
                       return (
                         <button
                           key={pkg.id}
                           type="button"
+                          disabled={!pricesVerified}
                           onClick={() => setSelectedPackageId(pkg.id)}
                           className={`group rounded-xl p-4 text-left border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                             isSelected
@@ -1407,6 +1651,7 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {/* Step 03: Payment Method */}
@@ -1466,9 +1711,17 @@ export default function App() {
                 <dl className="space-y-3 text-sm">
                   <div className="flex items-center justify-between gap-3">
                     <dt className="text-slate-400">{lang === 'km' ? 'កញ្ចប់' : 'Package'}</dt>
-                    <dd className="font-semibold text-white text-right">{selectedPackage.title}</dd>
+                    <dd className="font-semibold text-white text-right">
+                      {selectedPackage
+                        ? selectedPackage.title
+                        : pricesError
+                          ? '—'
+                          : lang === 'km'
+                            ? 'កំពុងទាញយក...'
+                            : 'Loading...'}
+                    </dd>
                   </div>
-                  {selectedPackage.bonus && (
+                  {selectedPackage?.bonus && (
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-slate-400">{lang === 'km' ? 'បន្ថែមជូន' : 'Bonus'}</dt>
                       <dd className="text-[#22d3ee] font-medium text-right">
@@ -1507,23 +1760,77 @@ export default function App() {
                     {lang === 'km' ? 'សរុបត្រូវបង់' : 'Total Amount'}
                   </span>
                   <div className="text-right">
-                    <p className="text-2xl font-extrabold text-white font-mono-num">
-                      {formatUsd(selectedPackage.priceUsd)}
-                    </p>
-                    <p className="text-xs text-slate-400 font-mono-num">
-                      {formatKhr(selectedPackage.priceUsd, storeConfig.khrRate)}
-                    </p>
+                    {pricesVerified && selectedPackage ? (
+                      <>
+                        <p className="text-2xl font-extrabold text-white font-mono-num">
+                          {formatUsd(selectedPackage.priceUsd)}
+                        </p>
+                        <p className="text-xs text-slate-400 font-mono-num">
+                          {formatKhr(selectedPackage.priceUsd, storeConfig.khrRate)}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xl font-extrabold text-slate-400 font-mono-num">
+                          —
+                        </p>
+                        <p className="text-xs text-cyan-200/80">
+                          {pricesError
+                            ? lang === 'km'
+                              ? 'រង់ចាំទាញយកតម្លៃ'
+                              : 'Waiting for prices'
+                            : lang === 'km'
+                              ? 'កំពុងផ្ទៀងផ្ទាត់តម្លៃ...'
+                              : 'Verifying live price...'}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleProceedTopupCheckout}
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer"
-                >
-                  <span>{lang === 'km' ? 'ទូទាត់ប្រាក់ឥឡូវនេះ' : 'Proceed to Payment'}</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </button>
+                {pricesError && !pricesVerified ? (
+                  <button
+                    type="button"
+                    onClick={loadPublicCatalog}
+                    disabled={pricesLoading}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-[#090710] bg-[#22d3ee] hover:bg-[#06b6d4] disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${pricesLoading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {lang === 'km' ? 'ទាញយកតម្លៃថ្មីម្តងទៀត' : 'Retry Loading Prices'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCheckoutLocked}
+                    onClick={handleProceedTopupCheckout}
+                    className={`w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold transition-colors ${
+                      isCheckoutLocked
+                        ? 'bg-white/10 text-slate-300 border border-white/15 cursor-not-allowed'
+                        : 'text-white bg-[#ff1e8a] hover:bg-[#d9046c] cursor-pointer'
+                    }`}
+                  >
+                    {isCheckoutLocked ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-[#22d3ee]" aria-hidden="true" />
+                        <span>
+                          {lang === 'km'
+                            ? 'កំពុងទាញយកតម្លៃថ្មី...'
+                            : 'Loading live prices...'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{lang === 'km' ? 'ទូទាត់ប្រាក់ឥឡូវនេះ' : 'Proceed to Payment'}</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                )}
 
                 <div className="flex items-start gap-2.5 text-xs text-slate-400 leading-[1.6]">
                   <ShieldCheck className="w-4 h-4 text-[#22d3ee] shrink-0 mt-0.5" aria-hidden="true" />
@@ -1672,41 +1979,61 @@ export default function App() {
         </div>
       )}
 
-      {/* Modals */}
-      <AdminPanelModal
-        open={adminOpen}
-        lang={lang}
-        isAdmin={isAdmin}
-        storeConfig={storeConfig}
-        packagesByGame={packagesByGame}
-        products={shopProducts}
-        onClose={() => setAdminOpen(false)}
-        onStoreConfigSaved={(next) => setStoreConfig(next)}
-        onRefreshCatalog={loadPublicCatalog}
-        onToast={pushToast}
-      />
+      {/* Lazy-loaded Modals (keeps initial storefront load fast on mobile) */}
+      {adminOpen && (
+        <Suspense fallback={null}>
+          <AdminPanelModal
+            open={adminOpen}
+            lang={lang}
+            isAdmin={isAdmin}
+            storeConfig={storeConfig}
+            packagesByGame={packagesByGame}
+            products={shopProducts}
+            onClose={() => setAdminOpen(false)}
+            onStoreConfigSaved={(next) => {
+              setStoreConfig(next);
+              if (pricesVerified) {
+                writeCachedCatalog({
+                  storeConfig: next,
+                  packagesByGame,
+                  shopProducts,
+                  savedAt: Date.now(),
+                });
+              }
+            }}
+            onRefreshCatalog={loadPublicCatalog}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
-      <CheckoutModal
-        checkout={pendingCheckout}
-        lang={lang}
-        ownerQr={storeConfig}
-        user={user}
-        onSignIn={handleGoogleSignIn}
-        onClose={() => setPendingCheckout(null)}
-        onOrderCreated={handleOrderCreated}
-        onToast={pushToast}
-      />
+      {pendingCheckout && (
+        <Suspense fallback={null}>
+          <CheckoutModal
+            checkout={pendingCheckout}
+            lang={lang}
+            ownerQr={storeConfig}
+            user={user}
+            onSignIn={handleGoogleSignIn}
+            onClose={() => setPendingCheckout(null)}
+            onOrderCreated={handleOrderCreated}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
-      {isAdmin && (
-        <OrderHistoryModal
-          open={historyOpen}
-          lang={lang}
-          user={user}
-          orders={user ? orders : guestOrders}
-          khrRate={storeConfig.khrRate}
-          onClose={() => setHistoryOpen(false)}
-          onToast={pushToast}
-        />
+      {isAdmin && historyOpen && (
+        <Suspense fallback={null}>
+          <OrderHistoryModal
+            open={historyOpen}
+            lang={lang}
+            user={user}
+            orders={user ? orders : guestOrders}
+            khrRate={storeConfig.khrRate}
+            onClose={() => setHistoryOpen(false)}
+            onToast={pushToast}
+          />
+        </Suspense>
       )}
 
       <BackgroundMusicPlayer lang={lang} />

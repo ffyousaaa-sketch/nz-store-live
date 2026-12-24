@@ -373,12 +373,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     const fromAccountId = sanitizeString(payload.data.fromAccountId, 120);
 
     // Strictly verify settled currency and amount match expected order value
-    const amountMatches =
-      Number.isFinite(paidAmount) &&
-      paidCurrency === qrMeta.currency &&
-      (paidCurrency === 'KHR'
-        ? paidAmount >= minExpectedKhr
-        : paidAmount >= minExpectedUsd);
+    // (Supports valid cross-currency ABA payments, e.g. paying a USD KHQR from a KHR account)
+    const minCrossKhrFromUsd = Math.max(100, Math.floor((totalUsd * 3950) / 100) * 100);
+    const minCrossUsdFromKhr = Math.max(0.01, Math.round((totalUsd - 0.02) * 100) / 100);
+    let amountMatches = false;
+    if (Number.isFinite(paidAmount) && paidAmount > 0) {
+      if (paidCurrency === qrMeta.currency) {
+        amountMatches =
+          paidCurrency === 'KHR'
+            ? paidAmount >= minExpectedKhr
+            : paidAmount >= minExpectedUsd;
+      } else if (qrMeta.currency === 'USD' && paidCurrency === 'KHR') {
+        amountMatches = paidAmount >= minCrossKhrFromUsd;
+      } else if (qrMeta.currency === 'KHR' && paidCurrency === 'USD') {
+        amountMatches = paidAmount >= minCrossUsdFromKhr;
+      }
+    }
 
     if (!amountMatches) {
       res.status(200).json({

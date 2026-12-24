@@ -156,6 +156,9 @@ export function CheckoutModal({
   const savedOrderRef = useRef<string | null>(null);
   const savePromiseRef = useRef<Promise<OrderRecord | null> | null>(null);
   const builtQrOrderRef = useRef<string | null>(null);
+  const qrCacheRef = useRef<
+    Map<string, { payload: string; dataUrl: string; formattedAmount: string }>
+  >(new Map());
   const inFlightCheckRef = useRef(false);
   const autoPollStoppedRef = useRef(false);
   const autoCheckCountRef = useRef(0);
@@ -230,29 +233,38 @@ export function CheckoutModal({
       }
 
       const task = (async () => {
+        const payload = {
+          orderCode: order.id.slice(0, 32),
+          customerUid: order.customerUid || 'guest',
+          customerEmail: order.customerEmail || '',
+          customerContact: (order.customerContact || '').slice(0, 80),
+          orderType: order.type,
+          title: order.title.slice(0, 120),
+          subtitle: order.subtitle.slice(0, 120),
+          accountInfo: order.accountInfo.slice(0, 160),
+          paymentMethod: order.paymentMethod,
+          totalUsd: Math.round(order.totalUsd * 100) / 100,
+          status: 'pending',
+          hasSlip: false,
+          adminNote: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
         try {
-          await setDoc(doc(db, 'orders', order.id), {
-            orderCode: order.id.slice(0, 32),
-            customerUid: order.customerUid || 'guest',
-            customerEmail: order.customerEmail || '',
-            customerContact: (order.customerContact || '').slice(0, 80),
-            orderType: order.type,
-            title: order.title.slice(0, 120),
-            subtitle: order.subtitle.slice(0, 120),
-            accountInfo: order.accountInfo.slice(0, 160),
-            paymentMethod: order.paymentMethod,
-            totalUsd: Math.round(order.totalUsd * 100) / 100,
-            status: 'pending',
-            hasSlip: false,
-            adminNote: '',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          savedOrderRef.current = order.id;
-          onOrderCreated(order, silent);
-          return order;
-        } catch (err) {
-          console.error('Order save failed:', err);
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+              await setDoc(doc(db, 'orders', order.id), payload);
+              savedOrderRef.current = order.id;
+              onOrderCreated(order, silent);
+              return order;
+            } catch (err) {
+              console.error(`Order save attempt ${attempt + 1} failed:`, err);
+              if (attempt < 2) {
+                await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
+              }
+            }
+          }
           return null;
         } finally {
           savePromiseRef.current = null;
@@ -285,6 +297,9 @@ export function CheckoutModal({
     setFailedChecks(0);
     setCooldownSec(0);
     setPayCurrency('USD');
+    savedOrderRef.current = null;
+    qrCacheRef.current.clear();
+    builtQrOrderRef.current = null;
     inFlightCheckRef.current = false;
     autoPollStoppedRef.current = false;
     autoCheckCountRef.current = 0;
@@ -302,6 +317,14 @@ export function CheckoutModal({
     }
 
     const qrKey = `${checkout.orderId}:${payCurrency}`;
+    const cachedQr = qrCacheRef.current.get(qrKey);
+    if (cachedQr) {
+      builtQrOrderRef.current = qrKey;
+      setDynamicQrPayload(cachedQr.payload);
+      setDynamicQrDataUrl(cachedQr.dataUrl);
+      setDynamicAmountText(cachedQr.formattedAmount);
+      return;
+    }
     if (builtQrOrderRef.current === qrKey) {
       return;
     }
@@ -360,6 +383,11 @@ export function CheckoutModal({
         }
 
         const qrUrl = await generateKhqrDataUrl(built.payload);
+        qrCacheRef.current.set(qrKey, {
+          payload: built.payload,
+          dataUrl: qrUrl,
+          formattedAmount: built.formattedAmount,
+        });
         if (!cancelled) {
           builtQrOrderRef.current = qrKey;
           setDynamicQrPayload(built.payload);
@@ -446,6 +474,9 @@ export function CheckoutModal({
           autoPollStoppedRef.current = true;
           const saved = await persistOrderOnce(checkout, false);
           const finalOrder = saved || buildOrderRecord(checkout);
+          if (!saved) {
+            onOrderCreated(finalOrder, false);
+          }
           const verifiedAtText = new Date(data.verifiedAtIso || Date.now()).toLocaleString(
             lang === 'km' ? 'km-KH' : 'en-US',
             { dateStyle: 'medium', timeStyle: 'short' }
@@ -459,7 +490,6 @@ export function CheckoutModal({
             verifiedAtText,
           });
           setConfirmedOrder(finalOrder);
-          onOrderCreated(finalOrder, false);
           onToast(
             lang === 'km'
               ? 'បង់ប្រាក់ជោគជ័យ! វិក្កយបត្រចេញអូតូរួចរាល់ ✅'
@@ -517,19 +547,19 @@ export function CheckoutModal({
     ]
   );
 
-  // Quota-friendly auto-detection:
-  // 1) Instantly checks once when customer switches back from ABA / Bakong app
-  // 2) Gently checks up to 5 times every 12s while KHQR is visible (for 2nd-phone scans)
+  // Instant Bakong auto-detection:
+  // 1) Immediately checks whenever customer returns from ABA / Bakong app (visibilitychange / pageshow / focus)
+  // 2) Gently polls every 7s (up to 24 checks ≈ 2.8 min) while KHQR is visible so receipt pops up automatically
   useEffect(() => {
     if (!checkout || confirmedOrder || confirmStep || !dynamicQrPayload) return;
 
-    const MAX_AUTO_CHECKS = 8;
+    const MAX_AUTO_CHECKS = 24;
     let returnTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastReturnCheckAt = 0;
 
     const triggerSilentCheck = () => {
       if (autoPollStoppedRef.current) return;
       if (autoCheckCountRef.current >= MAX_AUTO_CHECKS) {
-        autoPollStoppedRef.current = true;
         return;
       }
       if (document.visibilityState !== 'visible') return;
@@ -537,27 +567,47 @@ export function CheckoutModal({
       void runBakongCheck(true);
     };
 
+    const scheduleReturnCheck = (minAwayMs: number) => {
+      if (autoPollStoppedRef.current) return;
+      const now = Date.now();
+      if (now - lastReturnCheckAt < 3500) return;
+      if (hiddenAtRef.current) {
+        const awayMs = now - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (awayMs < minAwayMs) return;
+      }
+      lastReturnCheckAt = now;
+      if (returnTimer) clearTimeout(returnTimer);
+      returnTimer = setTimeout(() => {
+        void runBakongCheck(true);
+      }, 900);
+    };
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAtRef.current = Date.now();
         return;
       }
-      if (document.visibilityState === 'visible' && hiddenAtRef.current) {
-        const awayMs = Date.now() - hiddenAtRef.current;
-        hiddenAtRef.current = null;
-        if (awayMs >= 4000 && !autoPollStoppedRef.current) {
-          returnTimer = setTimeout(() => {
-            void runBakongCheck(true);
-          }, 1200);
-        }
+      if (document.visibilityState === 'visible') {
+        scheduleReturnCheck(2000);
+      }
+    };
+
+    const onWindowReturn = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleReturnCheck(2000);
       }
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
-    const interval = setInterval(triggerSilentCheck, 12_000);
+    window.addEventListener('focus', onWindowReturn);
+    window.addEventListener('pageshow', onWindowReturn);
+    const interval = setInterval(triggerSilentCheck, 7_000);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWindowReturn);
+      window.removeEventListener('pageshow', onWindowReturn);
       clearInterval(interval);
       if (returnTimer) clearTimeout(returnTimer);
     };
@@ -672,10 +722,12 @@ export function CheckoutModal({
     try {
       const saved = await persistOrderOnce(checkout, false);
       const finalOrder = saved || buildOrderRecord(checkout);
+      if (!saved) {
+        onOrderCreated(finalOrder, false);
+      }
 
       setVerifiedPayment(null);
       setConfirmedOrder(finalOrder);
-      onOrderCreated(finalOrder, false);
       sendTelegramAlert(finalOrder, 'confirmed');
     } catch {
       onToast(
