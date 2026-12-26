@@ -167,8 +167,6 @@ export function CheckoutModal({
   const cooldownSecRef = useRef(0);
   cooldownSecRef.current = cooldownSec;
   const autoRedirectedOrderRef = useRef<string | null>(null);
-  const [autoRedirectSec, setAutoRedirectSec] = useState<number | null>(null);
-  const [autoRedirectPaused, setAutoRedirectPaused] = useState(false);
 
   // Dynamic auto-amount KHQR state (stable per orderId so Bakong MD5 never changes mid-scan)
   const [dynamicQrPayload, setDynamicQrPayload] = useState<string | null>(null);
@@ -312,8 +310,6 @@ export function CheckoutModal({
     consecutiveNetErrorsRef.current = 0;
     hiddenAtRef.current = null;
     autoRedirectedOrderRef.current = null;
-    setAutoRedirectSec(null);
-    setAutoRedirectPaused(false);
   }, [checkout]);
 
   // Build unique EMVCo Dynamic KHQR per orderId + selected currency (USD $ or KHR ៛)
@@ -548,9 +544,18 @@ export function CheckoutModal({
           setConfirmedOrder(finalOrder);
           onToast(
             lang === 'km'
-              ? `បង់ប្រាក់ជោគជ័យ! កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ ✅`
-              : `Payment verified! Opening ${MESSENGER_PAGE_NAME} chat with receipt ✅`
+              ? `បង់ប្រាក់ជោគជ័យ! កំពុងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ ✅`
+              : `Payment verified! Opening ${MESSENGER_PAGE_NAME} chat now ✅`
           );
+
+          // Immediately jump straight into Eiisa Gaming Messenger chat without requiring any tap
+          if (autoRedirectedOrderRef.current !== finalOrder.id) {
+            autoRedirectedOrderRef.current = finalOrder.id;
+            const href = buildMessengerHref(finalOrder, paidInfo);
+            window.setTimeout(() => {
+              window.location.href = href;
+            }, 250);
+          }
           return;
         }
 
@@ -617,6 +622,7 @@ export function CheckoutModal({
       }
     },
     [
+      buildMessengerHref,
       buildOrderRecord,
       buildReceiptMessage,
       checkout,
@@ -629,32 +635,6 @@ export function CheckoutModal({
       persistOrderOnce,
     ]
   );
-
-  // Automatically jump straight into Eiisa Gaming Messenger chat once receipt is ready
-  // (runs once per order; customer can tap Pause if they want to save the PNG receipt first)
-  useEffect(() => {
-    if (!confirmedOrder || autoRedirectPaused) {
-      setAutoRedirectSec(null);
-      return;
-    }
-    if (autoRedirectedOrderRef.current === confirmedOrder.id) {
-      return;
-    }
-
-    setAutoRedirectSec(2);
-    const t1 = window.setTimeout(() => setAutoRedirectSec(1), 1000);
-    const t2 = window.setTimeout(() => {
-      autoRedirectedOrderRef.current = confirmedOrder.id;
-      setAutoRedirectSec(null);
-      const href = buildMessengerHref(confirmedOrder, verifiedPayment);
-      window.location.href = href;
-    }, 2000);
-
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, [autoRedirectPaused, buildMessengerHref, confirmedOrder, verifiedPayment]);
 
   // Instant Bakong auto-detection:
   // 1) Immediately checks whenever customer returns from ABA / Bakong app (visibilitychange / pageshow / focus)
@@ -852,9 +832,16 @@ export function CheckoutModal({
       }
       onToast(
         lang === 'km'
-          ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ...`
-          : `Opening ${MESSENGER_PAGE_NAME} chat with receipt...`
+          ? `កំពុងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ...`
+          : `Opening ${MESSENGER_PAGE_NAME} chat now...`
       );
+      if (autoRedirectedOrderRef.current !== finalOrder.id) {
+        autoRedirectedOrderRef.current = finalOrder.id;
+        const href = buildMessengerHref(finalOrder, null);
+        window.setTimeout(() => {
+          window.location.href = href;
+        }, 250);
+      }
     } catch {
       onToast(
         lang === 'km'
@@ -883,7 +870,6 @@ export function CheckoutModal({
 
   const handleMessengerClick = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
     autoRedirectedOrderRef.current = order.id;
-    setAutoRedirectSec(null);
     const msg = buildReceiptMessage(order, paidInfo);
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {
@@ -1027,31 +1013,11 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              {autoRedirectSec !== null && !autoRedirectPaused ? (
-                <div className="rounded-xl bg-[#0084FF]/20 border-2 border-[#0084FF]/70 px-4 py-3 text-center space-y-2">
-                  <p className="inline-flex items-center justify-center gap-2 text-[13px] font-extrabold text-white">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#38bdf8]" aria-hidden="true" />
-                    <span>
-                      {lang === 'km'
-                        ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូក្នុង ${autoRedirectSec} វិនាទី...`
-                        : `Opening ${MESSENGER_PAGE_NAME} chat in ${autoRedirectSec}s...`}
-                    </span>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setAutoRedirectPaused(true)}
-                    className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
-                  >
-                    {lang === 'km' ? 'ផ្អាកសិន (ដើម្បីទាញយកវិក្កយបត្រ PNG)' : 'Stay here to download receipt PNG'}
-                  </button>
-                </div>
-              ) : (
-                <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
-                  {lang === 'km'
-                    ? `បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារនឹងដាក់ជូនភ្លាម ✅`
-                    : `Payment confirmed! Tap the button below to message ${MESSENGER_PAGE_NAME} on Messenger — receipt details are ready to send ✅`}
-                </p>
-              )}
+              <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
+                {lang === 'km'
+                  ? `បង់ប្រាក់ជោគជ័យ! ប្រព័ន្ធបានលោតវិក្កយបត្រចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូរួចហើយ (បើមិនទាន់បើក ចុចប៊ូតុងខៀវខាងក្រោម) ✅`
+                  : `Payment verified! Opening ${MESSENGER_PAGE_NAME} Messenger automatically — tap below if it didn't switch ✅`}
+              </p>
               <a
                 href={buildMessengerHref(confirmedOrder, verifiedPayment)}
                 onClick={() => handleMessengerClick(confirmedOrder, verifiedPayment)}
@@ -1143,31 +1109,11 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              {autoRedirectSec !== null && !autoRedirectPaused ? (
-                <div className="rounded-xl bg-[#0084FF]/20 border-2 border-[#0084FF]/70 px-4 py-3 text-center space-y-2">
-                  <p className="inline-flex items-center justify-center gap-2 text-[13px] font-extrabold text-white">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#38bdf8]" aria-hidden="true" />
-                    <span>
-                      {lang === 'km'
-                        ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូក្នុង ${autoRedirectSec} វិនាទី...`
-                        : `Opening ${MESSENGER_PAGE_NAME} chat in ${autoRedirectSec}s...`}
-                    </span>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setAutoRedirectPaused(true)}
-                    className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
-                  >
-                    {lang === 'km' ? 'ផ្អាកសិន' : 'Stay on this screen'}
-                  </button>
-                </div>
-              ) : (
-                <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
-                  {lang === 'km'
-                    ? `បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុក និងចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារយើងនឹងដាក់ជូនភ្លាម ✅`
-                    : `After paying, please save a screenshot of your receipt and tap the blue button below to open ${MESSENGER_PAGE_NAME} Messenger — send it for instant top-up ✅`}
-                </p>
-              )}
+              <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
+                {lang === 'km'
+                  ? `ប្រព័ន្ធបានលោតវិក្កយបត្រចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូរួចហើយ! (បើមិនទាន់បើក ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម) ✅`
+                  : `Opening ${MESSENGER_PAGE_NAME} Messenger automatically! Tap the blue button below if it didn't switch ✅`}
+              </p>
               <a
                 href={buildMessengerHref(confirmedOrder, null)}
                 onClick={() => handleMessengerClick(confirmedOrder, null)}
@@ -1390,8 +1336,8 @@ export function CheckoutModal({
                 <>
                   <p className="text-[11px] text-amber-300 text-center font-medium">
                     {lang === 'km'
-                      ? 'បង់ប្រាក់រួច វិក្កយបត្រនឹងលោតចេញអូតូភ្លាម! (ឬចុចប៊ូតុងខាងក្រោមដើម្បីពិនិត្យភ្លាមៗ)'
-                      : 'Receipt pops up automatically once paid! (Or tap below to check right away)'}
+                      ? `បង់ប្រាក់រួច វិក្កយបត្រនឹងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូភ្លាម ដោយមិនបាច់ចុច!`
+                      : `Once paid, your receipt jumps straight into ${MESSENGER_PAGE_NAME} chat automatically!`}
                   </p>
                   <button
                     type="button"
