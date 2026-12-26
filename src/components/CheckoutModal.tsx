@@ -489,6 +489,7 @@ export function CheckoutModal({
           cooldown?: boolean;
           notFound?: boolean;
           temporaryError?: boolean;
+          bakongStatus?: number;
           tokenInvalid?: boolean;
           txHash?: string;
           amount?: number;
@@ -578,10 +579,16 @@ export function CheckoutModal({
           if (!silent) {
             setCooldownSec(3);
             setFailedChecks((prev) => prev + 1);
+            const codeHint =
+              typeof data.bakongStatus === 'number' && data.bakongStatus > 0
+                ? ` (${data.bakongStatus})`
+                : data.bakongStatus === 0
+                  ? ' (NET)'
+                  : '';
             setVerifyNotice(
               lang === 'km'
-                ? 'ប្រព័ន្ធធនាគារកំពុងយឺតបន្តិច — សូមចុចពិនិត្យម្តងទៀត ឬផ្ញើវិក្កយបត្រទៅឆាតផេកផ្ទាល់។'
-                : 'Bakong server is momentarily slow — please retry or send your slip directly to chat.'
+                ? `ប្រព័ន្ធធនាគារកំពុងយឺតបន្តិច${codeHint} — សូមចុចពិនិត្យម្តងទៀត ឬចុចប៊ូតុងខៀវខាងក្រោមផ្ញើចូលផេក Eiisa Gaming។`
+                : `Bakong server is momentarily slow${codeHint} — please retry or tap the blue button below.`
             );
           }
           return;
@@ -1024,8 +1031,8 @@ export function CheckoutModal({
                 <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
                 <span className="text-center leading-snug">
                   {lang === 'km'
-                    ? `ចុចផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
-                    : `Open ${MESSENGER_PAGE_NAME} Messenger`}
+                    ? `សូមចុចនៅទីនេះបន្តទៀត ${MESSENGER_PAGE_NAME}`
+                    : `Tap Here to Continue — ${MESSENGER_PAGE_NAME}`}
                 </span>
                 <MousePointerClick className="w-5 h-5 shrink-0 text-amber-200" aria-hidden="true" />
               </a>
@@ -1133,8 +1140,8 @@ export function CheckoutModal({
                 <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
                 <span className="text-center leading-snug">
                   {lang === 'km'
-                    ? `ចុចផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
-                    : `Open ${MESSENGER_PAGE_NAME} Messenger`}
+                    ? `សូមចុចនៅទីនេះបន្តទៀត ${MESSENGER_PAGE_NAME}`
+                    : `Tap Here to Continue — ${MESSENGER_PAGE_NAME}`}
                 </span>
                 <MousePointerClick className="w-5 h-5 shrink-0 text-amber-200" aria-hidden="true" />
               </a>
@@ -1403,8 +1410,8 @@ export function CheckoutModal({
                         <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
                         <span className="leading-snug">
                           {lang === 'km'
-                            ? `ចេញវិក្កយបត្រ & ផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
-                            : `Get Receipt & Send to ${MESSENGER_PAGE_NAME}`}
+                            ? `សូមចុចនៅទីនេះបន្តទៀត ${MESSENGER_PAGE_NAME}`
+                            : `Tap Here to Continue — ${MESSENGER_PAGE_NAME}`}
                         </span>
                         <MousePointerClick className="w-4 h-4 shrink-0 text-amber-200" aria-hidden="true" />
                       </button>

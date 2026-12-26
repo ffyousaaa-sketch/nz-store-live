@@ -321,13 +321,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12_000);
+    const timeout = setTimeout(() => controller.abort(), 10_000);
 
     const bakongRes = await fetch(BAKONG_CHECK_MD5_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${bakongToken}`,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'SALECH-STORE-Verifier/1.0',
       },
       body: JSON.stringify({ md5 }),
       signal: controller.signal,
@@ -441,13 +443,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       fromAccountId: verifiedRecord.fromAccountId,
       verifiedAtIso: verifiedRecord.verifiedAtIso,
     });
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     res.status(200).json({
       ok: false,
       configured: true,
       paid: false,
       temporaryError: true,
-      error: 'Could not reach Bakong verification server',
+      bakongStatus: isAbort ? 408 : 0,
+      error: isAbort
+        ? 'Bakong verification request timed out'
+        : 'Could not reach Bakong verification server',
     });
   }
 }
