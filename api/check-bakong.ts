@@ -321,7 +321,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    const timeout = setTimeout(() => controller.abort(), 12_000);
 
     const bakongRes = await fetch(BAKONG_CHECK_MD5_URL, {
       method: 'POST',
@@ -351,6 +351,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         configured: true,
         paid: false,
         temporaryError: true,
+        bakongStatus: bakongRes.status,
         error: 'Bakong verification service temporarily unavailable',
       });
       return;

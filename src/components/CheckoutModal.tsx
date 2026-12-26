@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   Check,
   CheckCircle2,
   Clock,
@@ -8,6 +9,7 @@ import {
   Download,
   Loader2,
   MessageCircle,
+  MousePointerClick,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -544,18 +546,9 @@ export function CheckoutModal({
           setConfirmedOrder(finalOrder);
           onToast(
             lang === 'km'
-              ? `បង់ប្រាក់ជោគជ័យ! កំពុងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ ✅`
-              : `Payment verified! Opening ${MESSENGER_PAGE_NAME} chat now ✅`
+              ? `បង់ប្រាក់ជោគជ័យ! ចុចប៊ូតុងពណ៌ខៀវផ្ញើវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} ✅`
+              : `Payment verified! Tap the blue button to open ${MESSENGER_PAGE_NAME} chat ✅`
           );
-
-          // Immediately jump straight into Eiisa Gaming Messenger chat without requiring any tap
-          if (autoRedirectedOrderRef.current !== finalOrder.id) {
-            autoRedirectedOrderRef.current = finalOrder.id;
-            const href = buildMessengerHref(finalOrder, paidInfo);
-            window.setTimeout(() => {
-              window.location.href = href;
-            }, 250);
-          }
           return;
         }
 
@@ -832,16 +825,9 @@ export function CheckoutModal({
       }
       onToast(
         lang === 'km'
-          ? `កំពុងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ...`
-          : `Opening ${MESSENGER_PAGE_NAME} chat now...`
+          ? `ចេញវិក្កយបត្ររួចរាល់! សូមចុចប៊ូតុងខៀវផ្ញើចូលឆាត ${MESSENGER_PAGE_NAME} ✅`
+          : `Receipt ready! Tap the blue button to send to ${MESSENGER_PAGE_NAME} ✅`
       );
-      if (autoRedirectedOrderRef.current !== finalOrder.id) {
-        autoRedirectedOrderRef.current = finalOrder.id;
-        const href = buildMessengerHref(finalOrder, null);
-        window.setTimeout(() => {
-          window.location.href = href;
-        }, 250);
-      }
     } catch {
       onToast(
         lang === 'km'
@@ -894,11 +880,11 @@ export function CheckoutModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="checkout-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#120e22] border border-white/15 rounded-2xl shadow-2xl"
+        className="w-full max-w-lg max-h-[84dvh] sm:max-h-[92vh] overflow-y-auto bg-[#120e22] border border-white/15 rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -1012,29 +998,42 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="space-y-2.5">
-              <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
-                {lang === 'km'
-                  ? `បង់ប្រាក់ជោគជ័យ! ប្រព័ន្ធបានលោតវិក្កយបត្រចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូរួចហើយ (បើមិនទាន់បើក ចុចប៊ូតុងខៀវខាងក្រោម) ✅`
-                  : `Payment verified! Opening ${MESSENGER_PAGE_NAME} Messenger automatically — tap below if it didn't switch ✅`}
-              </p>
+            <div className="space-y-3 pt-1">
+              <div className="rounded-2xl bg-emerald-500/18 border-2 border-emerald-400/75 px-4 py-3.5 text-center space-y-1.5">
+                <p className="text-base sm:text-lg font-extrabold text-white leading-[1.65]">
+                  {lang === 'km'
+                    ? `✅ បង់ប្រាក់ជោគជ័យហើយ!`
+                    : `✅ Payment Confirmed!`}
+                </p>
+                <p className="text-sm sm:text-base font-bold text-emerald-100 leading-[1.75]">
+                  {lang === 'km'
+                    ? `សូមចុចប៊ូតុងពណ៌ខៀវខាងក្រោមដើម្បីផ្ញើវិក្កយបត្រចូលផេក ${MESSENGER_PAGE_NAME} ក្រុមការងារដាក់ជូនភ្លាម!`
+                    : `Tap the big blue button below to open ${MESSENGER_PAGE_NAME} Messenger and send your receipt!`}
+                </p>
+                <div className="flex items-center justify-center gap-1.5 text-amber-300 font-extrabold text-sm pt-0.5 animate-bounce">
+                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
+                  <span>{lang === 'km' ? 'ចុចប៊ូតុងខាងក្រោមនេះ!' : 'TAP HERE BELOW!'}</span>
+                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
+                </div>
+              </div>
               <a
                 href={buildMessengerHref(confirmedOrder, verifiedPayment)}
                 onClick={() => handleMessengerClick(confirmedOrder, verifiedPayment)}
-                className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2.5 min-h-14 px-5 py-3.5 rounded-2xl text-base sm:text-lg font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border-2 border-sky-200/80 shadow-[0_0_26px_rgba(0,132,255,0.55)] transition-transform active:scale-[0.98]"
               >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>
+                <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <span className="text-center leading-snug">
                   {lang === 'km'
-                    ? `ផ្ញើវិក្កយបត្រទៅឆាតផេក (${MESSENGER_PAGE_NAME})`
-                    : `Send Verified Receipt to ${MESSENGER_PAGE_NAME}`}
+                    ? `ចុចផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
+                    : `Open ${MESSENGER_PAGE_NAME} Messenger`}
                 </span>
+                <MousePointerClick className="w-5 h-5 shrink-0 text-amber-200" aria-hidden="true" />
               </a>
 
               <button
                 type="button"
                 onClick={handleDownloadOfficialReceipt}
-                className="w-full inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 <span>{lang === 'km' ? 'ទាញយកវិក្កយបត្រទុក (PNG)' : 'Download Official Receipt'}</span>
@@ -1108,28 +1107,41 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="space-y-2.5">
-              <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
-                {lang === 'km'
-                  ? `ប្រព័ន្ធបានលោតវិក្កយបត្រចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូរួចហើយ! (បើមិនទាន់បើក ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម) ✅`
-                  : `Opening ${MESSENGER_PAGE_NAME} Messenger automatically! Tap the blue button below if it didn't switch ✅`}
-              </p>
+            <div className="space-y-3 pt-1">
+              <div className="rounded-2xl bg-[#ff1e8a]/18 border-2 border-[#ff4da6]/85 px-4 py-3.5 text-center space-y-1.5 shadow-[0_0_20px_rgba(255,30,138,0.24)]">
+                <p className="text-base sm:text-lg font-extrabold text-white leading-[1.65]">
+                  {lang === 'km'
+                    ? 'វិក្កយបត្រចេញរួចរាល់!'
+                    : 'Your Receipt Is Ready!'}
+                </p>
+                <p className="text-sm sm:text-base font-bold text-pink-100 leading-[1.75]">
+                  {lang === 'km'
+                    ? `សូមថតវិក្កយបត្រទុក រួចចុចប៊ូតុងពណ៌ខៀវខាងក្រោមដើម្បីផ្ញើចូលផេក ${MESSENGER_PAGE_NAME} ក្រុមការងារដាក់ជូនភ្លាម!`
+                    : `Save a screenshot, then tap the big blue button below to send your receipt to ${MESSENGER_PAGE_NAME}!`}
+                </p>
+                <div className="flex items-center justify-center gap-1.5 text-amber-300 font-extrabold text-sm pt-0.5 animate-bounce">
+                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
+                  <span>{lang === 'km' ? 'ចុចប៊ូតុងខាងក្រោមនេះ!' : 'TAP HERE BELOW!'}</span>
+                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
+                </div>
+              </div>
               <a
                 href={buildMessengerHref(confirmedOrder, null)}
                 onClick={() => handleMessengerClick(confirmedOrder, null)}
-                className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2.5 min-h-14 px-5 py-3.5 rounded-2xl text-base sm:text-lg font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border-2 border-sky-200/80 shadow-[0_0_26px_rgba(0,132,255,0.55)] transition-transform active:scale-[0.98]"
               >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>
+                <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <span className="text-center leading-snug">
                   {lang === 'km'
-                    ? `ផ្ញើវិក្កយបត្រទៅឆាតផេក (${MESSENGER_PAGE_NAME})`
-                    : `Send Receipt to ${MESSENGER_PAGE_NAME}`}
+                    ? `ចុចផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
+                    : `Open ${MESSENGER_PAGE_NAME} Messenger`}
                 </span>
+                <MousePointerClick className="w-5 h-5 shrink-0 text-amber-200" aria-hidden="true" />
               </a>
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] cursor-pointer"
+                className="w-full min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-white/10 hover:bg-white/15 cursor-pointer"
               >
                 {lang === 'km' ? 'រួចរាល់ — ត្រឡប់ទៅហាងវិញ' : 'Done — Return to Store'}
               </button>
@@ -1289,9 +1301,9 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 bg-[#120e22]/95 backdrop-blur-md border-t border-white/10 space-y-2.5">
+            <div className="sticky bottom-0 -mx-6 -mb-6 px-5 sm:px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-[#120e22]/98 backdrop-blur-md border-t border-white/10 space-y-3">
               {verifyNotice && (
-                <div className="flex items-start gap-2 rounded-xl bg-rose-500/12 border border-rose-400/40 px-3 py-2.5 text-xs text-rose-200 leading-[1.6]">
+                <div className="flex items-start gap-2.5 rounded-xl bg-rose-500/14 border border-rose-400/45 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-100 leading-[1.65]">
                   <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{verifyNotice}</span>
                 </div>
@@ -1299,20 +1311,20 @@ export function CheckoutModal({
 
               {confirmStep ? (
                 <div className="space-y-2.5">
-                  <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-xs text-amber-200 leading-[1.6]">
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-amber-100 leading-[1.65]">
                     <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                       {lang === 'km'
-                        ? `តើអ្នកពិតជាបានស្កេនផ្ទេរប្រាក់ ${activeAmountText} ចូល ABA រួចរាល់ហើយមែនទេ? (បើមិនទាន់បង់លុយ ហាងនឹងមិនបញ្ចូលពេជ្រជូនទេ)`
-                        : `Have you already transferred ${activeAmountText} via ABA? Unpaid orders will not be delivered.`}
+                        ? `តើអ្នកបានស្កេនផ្ទេរប្រាក់ ${activeAmountText} ចូល ABA រួចរាល់ហើយមែនទេ?`
+                        : `Have you already transferred ${activeAmountText} via ABA?`}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => setConfirmStep(false)}
-                      className="min-h-11 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer"
+                      className="min-h-12 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer"
                     >
                       {lang === 'km' ? 'មិនទាន់បានបង់' : 'Not Paid Yet'}
                     </button>
@@ -1320,34 +1332,34 @@ export function CheckoutModal({
                       type="button"
                       disabled={submitting}
                       onClick={handleManualPendingConfirm}
-                      className="min-h-11 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#ff1e8a]/25"
+                      className="min-h-12 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border border-sky-200/60 transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#0084FF]/35"
                     >
                       {submitting
                         ? lang === 'km'
-                          ? 'កំពុងផ្ញើ...'
-                          : 'Sending...'
+                          ? 'កំពុងចេញ...'
+                          : 'Creating...'
                         : lang === 'km'
-                          ? 'បាទ/ចាស បានបង់ហើយ'
-                          : 'Yes, I Paid'}
+                          ? 'បាទ/ចាស ចេញវិក្កយបត្រ'
+                          : 'Yes, Show Receipt'}
                     </button>
                   </div>
                 </div>
               ) : (
                 <>
-                  <p className="text-[11px] text-amber-300 text-center font-medium">
+                  <p className="text-xs sm:text-sm text-amber-300 text-center font-bold leading-snug">
                     {lang === 'km'
-                      ? `បង់ប្រាក់រួច វិក្កយបត្រនឹងលោតចូលឆាត ${MESSENGER_PAGE_NAME} អូតូភ្លាម ដោយមិនបាច់ចុច!`
-                      : `Once paid, your receipt jumps straight into ${MESSENGER_PAGE_NAME} chat automatically!`}
+                      ? `បង់ប្រាក់រួច ចុចប៊ូតុងខាងក្រោមដើម្បីចេញវិក្កយបត្រ & ផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}!`
+                      : `Once paid, tap below to get your receipt & message ${MESSENGER_PAGE_NAME}!`}
                   </p>
                   <button
                     type="button"
                     disabled={checkingBakong || cooldownSec > 0}
                     onClick={handleVerifyPayment}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-bold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-60 shadow-lg shadow-[#ff1e8a]/25"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-13 px-5 py-3.5 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-60 shadow-lg shadow-[#ff1e8a]/30"
                   >
                     {checkingBakong ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                         <span>
                           {lang === 'km'
                             ? 'កំពុងពិនិត្យលុយចូល ABA / Bakong...'
@@ -1366,22 +1378,37 @@ export function CheckoutModal({
                     ) : (
                       <span>
                         {lang === 'km'
-                          ? 'ខ្ញុំបានស្កេនបង់ប្រាក់រួចហើយ — ពិនិត្យលុយចូល'
-                          : 'I Have Paid — Verify & Get Receipt'}
+                          ? 'ខ្ញុំបានបង់ប្រាក់រួចហើយ — ចេញវិក្កយបត្រ'
+                          : 'I Have Paid — Get Receipt Now'}
                       </span>
                     )}
                   </button>
 
                   {failedChecks >= 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmStep(true)}
-                      className="w-full text-center text-[12px] font-bold text-[#38bdf8] hover:text-cyan-200 underline underline-offset-2 pt-1 cursor-pointer"
-                    >
-                      {lang === 'km'
-                        ? `បានបង់លុយរួចហើយ? ចុចផ្ញើវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} ភ្លាម`
-                        : `Already paid? Tap to send receipt straight to ${MESSENGER_PAGE_NAME}`}
-                    </button>
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-amber-300 animate-bounce">
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {lang === 'km'
+                            ? 'បើបង់រួចហើយ ចុចប៊ូតុងពណ៌ខៀវនេះ!'
+                            : 'Already paid? Tap this blue button!'}
+                        </span>
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmStep(true)}
+                        className="w-full inline-flex items-center justify-center gap-2 min-h-13 px-4 py-3 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border-2 border-sky-200/80 shadow-[0_0_22px_rgba(0,132,255,0.45)] cursor-pointer transition-transform active:scale-[0.98]"
+                      >
+                        <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                        <span className="leading-snug">
+                          {lang === 'km'
+                            ? `ចេញវិក្កយបត្រ & ផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}`
+                            : `Get Receipt & Send to ${MESSENGER_PAGE_NAME}`}
+                        </span>
+                        <MousePointerClick className="w-4 h-4 shrink-0 text-amber-200" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
                 </>
               )}
