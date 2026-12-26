@@ -162,7 +162,13 @@ export function CheckoutModal({
   const inFlightCheckRef = useRef(false);
   const autoPollStoppedRef = useRef(false);
   const autoCheckCountRef = useRef(0);
+  const consecutiveNetErrorsRef = useRef(0);
   const hiddenAtRef = useRef<number | null>(null);
+  const cooldownSecRef = useRef(0);
+  cooldownSecRef.current = cooldownSec;
+  const autoRedirectedOrderRef = useRef<string | null>(null);
+  const [autoRedirectSec, setAutoRedirectSec] = useState<number | null>(null);
+  const [autoRedirectPaused, setAutoRedirectPaused] = useState(false);
 
   // Dynamic auto-amount KHQR state (stable per orderId so Bakong MD5 never changes mid-scan)
   const [dynamicQrPayload, setDynamicQrPayload] = useState<string | null>(null);
@@ -303,7 +309,11 @@ export function CheckoutModal({
     inFlightCheckRef.current = false;
     autoPollStoppedRef.current = false;
     autoCheckCountRef.current = 0;
+    consecutiveNetErrorsRef.current = 0;
     hiddenAtRef.current = null;
+    autoRedirectedOrderRef.current = null;
+    setAutoRedirectSec(null);
+    setAutoRedirectPaused(false);
   }, [checkout]);
 
   // Build unique EMVCo Dynamic KHQR per orderId + selected currency (USD $ or KHR ៛)
@@ -418,11 +428,37 @@ export function CheckoutModal({
     ownerQr.khrRate,
   ]);
 
+  const MESSENGER_PAGE_ID = '235929066276677';
+  const MESSENGER_PAGE_NAME = 'Eiisa Gaming';
+
+  const buildReceiptMessage = useCallback(
+    (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) =>
+      [
+        paidInfo ? '✅ PAID (Verified by Bakong)' : '⏳ Pending ABA Check',
+        `Order: ${order.id}`,
+        `Item: ${order.title}`,
+        `Account: ${order.accountInfo}`,
+        `Amount: ${formatUsd(order.totalUsd)} (${formatKhr(order.totalUsd, ownerQr.khrRate)})`,
+        paidInfo?.txHash ? `Bakong Ref: ${paidInfo.txHash.slice(0, 18)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    [ownerQr.khrRate]
+  );
+
+  const buildMessengerHref = useCallback(
+    (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
+      const msg = buildReceiptMessage(order, paidInfo);
+      return `https://m.me/${MESSENGER_PAGE_ID}?text=${encodeURIComponent(msg)}`;
+    },
+    [buildReceiptMessage]
+  );
+
   const runBakongCheck = useCallback(
-    async (silent: boolean) => {
+    async (silent: boolean, isCooldownRetry: boolean = false) => {
       if (!checkout || !dynamicQrPayload || confirmedOrder) return;
       if (inFlightCheckRef.current) return;
-      if (!silent && cooldownSec > 0) return;
+      if (!silent && !isCooldownRetry && cooldownSecRef.current > 0) return;
       if (silent && autoPollStoppedRef.current) return;
 
       inFlightCheckRef.current = true;
@@ -453,6 +489,8 @@ export function CheckoutModal({
           configured?: boolean;
           paid?: boolean;
           cooldown?: boolean;
+          notFound?: boolean;
+          temporaryError?: boolean;
           tokenInvalid?: boolean;
           txHash?: string;
           amount?: number;
@@ -462,10 +500,18 @@ export function CheckoutModal({
           error?: string;
         };
 
+        consecutiveNetErrorsRef.current = 0;
+
         if (data.configured === false) {
           autoPollStoppedRef.current = true;
           if (!silent) {
             setConfirmStep(true);
+          } else {
+            setVerifyNotice(
+              lang === 'km'
+                ? `ប្រព័ន្ធពិនិត្យអូតូមិនទាន់បើក — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ផ្ទាល់។`
+                : `Auto-verification is offline — please send your ABA slip to ${MESSENGER_PAGE_NAME} Messenger.`
+            );
           }
           return;
         }
@@ -481,48 +527,85 @@ export function CheckoutModal({
             lang === 'km' ? 'km-KH' : 'en-US',
             { dateStyle: 'medium', timeStyle: 'short' }
           );
-
-          setVerifiedPayment({
+          const paidInfo: VerifiedPaymentInfo = {
             txHash: data.txHash || '',
             amount: Number(data.amount) || checkout.totalUsd,
             currency: data.currency || 'USD',
             fromAccountId: data.fromAccountId || '',
             verifiedAtText,
-          });
+          };
+
+          // Best-effort clipboard copy so receipt details are always ready inside Messenger chat
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard
+              .writeText(buildReceiptMessage(finalOrder, paidInfo))
+              .catch(() => {
+                // Clipboard may be blocked on some webviews; ?text= param still prefills chat
+              });
+          }
+
+          setVerifiedPayment(paidInfo);
           setConfirmedOrder(finalOrder);
           onToast(
             lang === 'km'
-              ? 'បង់ប្រាក់ជោគជ័យ! វិក្កយបត្រចេញអូតូរួចរាល់ ✅'
-              : 'Payment verified — receipt unlocked automatically ✅'
+              ? `បង់ប្រាក់ជោគជ័យ! កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ ✅`
+              : `Payment verified! Opening ${MESSENGER_PAGE_NAME} chat with receipt ✅`
           );
           return;
         }
 
         if (data.tokenInvalid) {
           autoPollStoppedRef.current = true;
+          setVerifyNotice(
+            lang === 'km'
+              ? `ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ផ្ទាល់។`
+              : `Auto-verification is updating — please send your ABA slip directly to ${MESSENGER_PAGE_NAME} Messenger.`
+          );
+          if (!silent) {
+            setFailedChecks((prev) => prev + 1);
+            setCooldownSec(4);
+          }
+          return;
+        }
+
+        // If hit per-MD5 cooldown right after a background poll, quietly wait and re-check once
+        if (data.cooldown && !silent && !isCooldownRetry) {
+          await new Promise((resolve) => setTimeout(resolve, 3600));
+          inFlightCheckRef.current = false;
+          await runBakongCheck(false, true);
+          return;
+        }
+
+        if (data.temporaryError) {
+          if (!silent) {
+            setCooldownSec(3);
+            setFailedChecks((prev) => prev + 1);
+            setVerifyNotice(
+              lang === 'km'
+                ? 'ប្រព័ន្ធធនាគារកំពុងយឺតបន្តិច — សូមចុចពិនិត្យម្តងទៀត ឬផ្ញើវិក្កយបត្រទៅឆាតផេកផ្ទាល់។'
+                : 'Bakong server is momentarily slow — please retry or send your slip directly to chat.'
+            );
+          }
+          return;
         }
 
         if (!silent) {
           setFailedChecks((prev) => prev + 1);
-          setCooldownSec(5);
-
-          if (data.tokenInvalid) {
-            setVerifyNotice(
-              lang === 'km'
-                ? 'ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក Eiisa Gaming ផ្ទាល់។'
-                : 'Auto-verification is updating — please send your ABA slip directly to Eiisa Gaming Messenger.'
-            );
-          } else {
-            setVerifyNotice(
-              lang === 'km'
-                ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
-                : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
-            );
-          }
+          setCooldownSec(4);
+          setVerifyNotice(
+            lang === 'km'
+              ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
+              : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
+          );
         }
       } catch {
+        // On mobile, switching back from ABA often triggers 1 transient fetch error while network wakes up.
+        // Do NOT kill auto-polling on a single blip!
+        consecutiveNetErrorsRef.current += 1;
         if (silent) {
-          autoPollStoppedRef.current = true;
+          if (consecutiveNetErrorsRef.current >= 5) {
+            autoPollStoppedRef.current = true;
+          }
         } else {
           setConfirmStep(true);
         }
@@ -535,9 +618,9 @@ export function CheckoutModal({
     },
     [
       buildOrderRecord,
+      buildReceiptMessage,
       checkout,
       confirmedOrder,
-      cooldownSec,
       dynamicQrPayload,
       lang,
       onOrderCreated,
@@ -547,14 +630,42 @@ export function CheckoutModal({
     ]
   );
 
+  // Automatically jump straight into Eiisa Gaming Messenger chat once receipt is ready
+  // (runs once per order; customer can tap Pause if they want to save the PNG receipt first)
+  useEffect(() => {
+    if (!confirmedOrder || autoRedirectPaused) {
+      setAutoRedirectSec(null);
+      return;
+    }
+    if (autoRedirectedOrderRef.current === confirmedOrder.id) {
+      return;
+    }
+
+    setAutoRedirectSec(2);
+    const t1 = window.setTimeout(() => setAutoRedirectSec(1), 1000);
+    const t2 = window.setTimeout(() => {
+      autoRedirectedOrderRef.current = confirmedOrder.id;
+      setAutoRedirectSec(null);
+      const href = buildMessengerHref(confirmedOrder, verifiedPayment);
+      window.location.href = href;
+    }, 2000);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [autoRedirectPaused, buildMessengerHref, confirmedOrder, verifiedPayment]);
+
   // Instant Bakong auto-detection:
   // 1) Immediately checks whenever customer returns from ABA / Bakong app (visibilitychange / pageshow / focus)
-  // 2) Gently polls every 7s (up to 24 checks ≈ 2.8 min) while KHQR is visible so receipt pops up automatically
+  //    plus a second check 4.5s later in case mobile data or Bakong indexing took a moment
+  // 2) Gently polls every 6s (up to 35 checks ≈ 3.5 min) while KHQR is visible so receipt pops up & opens chat automatically
   useEffect(() => {
     if (!checkout || confirmedOrder || confirmStep || !dynamicQrPayload) return;
 
-    const MAX_AUTO_CHECKS = 24;
-    let returnTimer: ReturnType<typeof setTimeout> | null = null;
+    const MAX_AUTO_CHECKS = 35;
+    let returnTimer1: ReturnType<typeof setTimeout> | null = null;
+    let returnTimer2: ReturnType<typeof setTimeout> | null = null;
     let lastReturnCheckAt = 0;
 
     const triggerSilentCheck = () => {
@@ -570,17 +681,21 @@ export function CheckoutModal({
     const scheduleReturnCheck = (minAwayMs: number) => {
       if (autoPollStoppedRef.current) return;
       const now = Date.now();
-      if (now - lastReturnCheckAt < 3500) return;
+      if (now - lastReturnCheckAt < 3000) return;
       if (hiddenAtRef.current) {
         const awayMs = now - hiddenAtRef.current;
         hiddenAtRef.current = null;
         if (awayMs < minAwayMs) return;
       }
       lastReturnCheckAt = now;
-      if (returnTimer) clearTimeout(returnTimer);
-      returnTimer = setTimeout(() => {
+      if (returnTimer1) clearTimeout(returnTimer1);
+      if (returnTimer2) clearTimeout(returnTimer2);
+      returnTimer1 = setTimeout(() => {
         void runBakongCheck(true);
-      }, 900);
+      }, 1500);
+      returnTimer2 = setTimeout(() => {
+        void runBakongCheck(true);
+      }, 5000);
     };
 
     const onVisibilityChange = () => {
@@ -589,27 +704,28 @@ export function CheckoutModal({
         return;
       }
       if (document.visibilityState === 'visible') {
-        scheduleReturnCheck(2000);
+        scheduleReturnCheck(1500);
       }
     };
 
     const onWindowReturn = () => {
       if (document.visibilityState === 'visible') {
-        scheduleReturnCheck(2000);
+        scheduleReturnCheck(1500);
       }
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowReturn);
     window.addEventListener('pageshow', onWindowReturn);
-    const interval = setInterval(triggerSilentCheck, 7_000);
+    const interval = setInterval(triggerSilentCheck, 6_000);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowReturn);
       window.removeEventListener('pageshow', onWindowReturn);
       clearInterval(interval);
-      if (returnTimer) clearTimeout(returnTimer);
+      if (returnTimer1) clearTimeout(returnTimer1);
+      if (returnTimer2) clearTimeout(returnTimer2);
     };
   }, [checkout, confirmedOrder, confirmStep, dynamicQrPayload, runBakongCheck]);
 
@@ -729,6 +845,16 @@ export function CheckoutModal({
       setVerifiedPayment(null);
       setConfirmedOrder(finalOrder);
       sendTelegramAlert(finalOrder, 'confirmed');
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(buildReceiptMessage(finalOrder, null)).catch(() => {
+          // best-effort clipboard backup
+        });
+      }
+      onToast(
+        lang === 'km'
+          ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូ...`
+          : `Opening ${MESSENGER_PAGE_NAME} chat with receipt...`
+      );
     } catch {
       onToast(
         lang === 'km'
@@ -755,27 +881,9 @@ export function CheckoutModal({
     await runBakongCheck(false);
   };
 
-  const MESSENGER_PAGE_ID = '235929066276677';
-  const MESSENGER_PAGE_NAME = 'Eiisa Gaming';
-
-  const buildReceiptMessage = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) =>
-    [
-      paidInfo ? '✅ PAID (Verified by Bakong)' : '⏳ Pending ABA Check',
-      `Order: ${order.id}`,
-      `Item: ${order.title}`,
-      `Account: ${order.accountInfo}`,
-      `Amount: ${formatUsd(order.totalUsd)} (${formatKhr(order.totalUsd, ownerQr.khrRate)})`,
-      paidInfo?.txHash ? `Bakong Ref: ${paidInfo.txHash.slice(0, 18)}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-  const buildMessengerHref = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
-    const msg = buildReceiptMessage(order, paidInfo);
-    return `https://m.me/${MESSENGER_PAGE_ID}?text=${encodeURIComponent(msg)}`;
-  };
-
   const handleMessengerClick = (order: OrderRecord, paidInfo: VerifiedPaymentInfo | null) => {
+    autoRedirectedOrderRef.current = order.id;
+    setAutoRedirectSec(null);
     const msg = buildReceiptMessage(order, paidInfo);
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {
@@ -919,15 +1027,33 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
-                {lang === 'km'
-                  ? `បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារនឹងដាក់ជូនភ្លាម ✅`
-                  : `Payment confirmed! Tap the button below to message ${MESSENGER_PAGE_NAME} on Messenger — receipt details are ready to send ✅`}
-              </p>
+              {autoRedirectSec !== null && !autoRedirectPaused ? (
+                <div className="rounded-xl bg-[#0084FF]/20 border-2 border-[#0084FF]/70 px-4 py-3 text-center space-y-2">
+                  <p className="inline-flex items-center justify-center gap-2 text-[13px] font-extrabold text-white">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#38bdf8]" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូក្នុង ${autoRedirectSec} វិនាទី...`
+                        : `Opening ${MESSENGER_PAGE_NAME} chat in ${autoRedirectSec}s...`}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAutoRedirectPaused(true)}
+                    className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
+                  >
+                    {lang === 'km' ? 'ផ្អាកសិន (ដើម្បីទាញយកវិក្កយបត្រ PNG)' : 'Stay here to download receipt PNG'}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[12.5px] font-bold text-white leading-[1.75] bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-4 py-2.5 text-center">
+                  {lang === 'km'
+                    ? `បង់ប្រាក់ជោគជ័យហើយ! ចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារនឹងដាក់ជូនភ្លាម ✅`
+                    : `Payment confirmed! Tap the button below to message ${MESSENGER_PAGE_NAME} on Messenger — receipt details are ready to send ✅`}
+                </p>
+              )}
               <a
                 href={buildMessengerHref(confirmedOrder, verifiedPayment)}
-                target="_blank"
-                rel="noopener noreferrer"
                 onClick={() => handleMessengerClick(confirmedOrder, verifiedPayment)}
                 className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
               >
@@ -1017,15 +1143,33 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-2.5">
-              <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
-                {lang === 'km'
-                  ? `បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុក និងចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារយើងនឹងដាក់ជូនភ្លាម ✅`
-                  : `After paying, please save a screenshot of your receipt and tap the blue button below to open ${MESSENGER_PAGE_NAME} Messenger — send it for instant top-up ✅`}
-              </p>
+              {autoRedirectSec !== null && !autoRedirectPaused ? (
+                <div className="rounded-xl bg-[#0084FF]/20 border-2 border-[#0084FF]/70 px-4 py-3 text-center space-y-2">
+                  <p className="inline-flex items-center justify-center gap-2 text-[13px] font-extrabold text-white">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#38bdf8]" aria-hidden="true" />
+                    <span>
+                      {lang === 'km'
+                        ? `កំពុងលោតវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} អូតូក្នុង ${autoRedirectSec} វិនាទី...`
+                        : `Opening ${MESSENGER_PAGE_NAME} chat in ${autoRedirectSec}s...`}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAutoRedirectPaused(true)}
+                    className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
+                  >
+                    {lang === 'km' ? 'ផ្អាកសិន' : 'Stay on this screen'}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[13px] font-bold text-white leading-[1.8] bg-[#ff1e8a]/15 border-2 border-[#ff4da6]/80 shadow-[0_0_18px_rgba(255,30,138,0.22)] rounded-xl px-4 py-3 text-center">
+                  {lang === 'km'
+                    ? `បងៗផេលុយបញ្ជាទិញរួចសូមថតវិក័យប័ត្រទុក និងចុចប៊ូតុងពណ៌ខៀវខាងក្រោម វានឹងលោតចូលឆាតផេក ${MESSENGER_PAGE_NAME} អូតូ គ្រាន់ផ្ញើមកក្រុមការងារយើងនឹងដាក់ជូនភ្លាម ✅`
+                    : `After paying, please save a screenshot of your receipt and tap the blue button below to open ${MESSENGER_PAGE_NAME} Messenger — send it for instant top-up ✅`}
+                </p>
+              )}
               <a
                 href={buildMessengerHref(confirmedOrder, null)}
-                target="_blank"
-                rel="noopener noreferrer"
                 onClick={() => handleMessengerClick(confirmedOrder, null)}
                 className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-xl text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] shadow-lg shadow-[#0084FF]/30 transition-colors"
               >
@@ -1282,15 +1426,15 @@ export function CheckoutModal({
                     )}
                   </button>
 
-                  {failedChecks >= 2 && (
+                  {failedChecks >= 1 && (
                     <button
                       type="button"
                       onClick={() => setConfirmStep(true)}
-                      className="w-full text-center text-[11px] font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2 pt-1 cursor-pointer"
+                      className="w-full text-center text-[12px] font-bold text-[#38bdf8] hover:text-cyan-200 underline underline-offset-2 pt-1 cursor-pointer"
                     >
                       {lang === 'km'
-                        ? `បានផ្ទេរតាមលេខគណនីរួចហើយ? ផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME}`
-                        : `Transferred via account number? Send ABA slip to ${MESSENGER_PAGE_NAME}`}
+                        ? `បានបង់លុយរួចហើយ? ចុចផ្ញើវិក្កយបត្រចូលឆាត ${MESSENGER_PAGE_NAME} ភ្លាម`
+                        : `Already paid? Tap to send receipt straight to ${MESSENGER_PAGE_NAME}`}
                     </button>
                   )}
                 </>

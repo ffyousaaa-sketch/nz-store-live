@@ -42,8 +42,8 @@ interface VerifiedPaymentCache {
 
 const BAKONG_CHECK_MD5_URL = 'https://api-bakong.nbc.gov.kh/v1/check_transaction_by_md5';
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_PER_IP = 15;
-const MIN_MD5_CHECK_INTERVAL_MS = 4_000;
+const RATE_MAX_PER_IP = 45;
+const MIN_MD5_CHECK_INTERVAL_MS = 3_500;
 
 const ipHits = new Map<string, { count: number; resetAt: number }>();
 const md5LastCheckedAt = new Map<string, number>();
@@ -350,6 +350,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         ok: false,
         configured: true,
         paid: false,
+        temporaryError: true,
         error: 'Bakong verification service temporarily unavailable',
       });
       return;
@@ -362,6 +363,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         ok: true,
         configured: true,
         paid: false,
+        notFound: true,
         message: 'Payment not received yet',
       });
       return;
@@ -443,6 +445,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       ok: false,
       configured: true,
       paid: false,
+      temporaryError: true,
       error: 'Could not reach Bakong verification server',
     });
   }
