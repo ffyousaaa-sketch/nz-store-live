@@ -238,25 +238,128 @@ export default function App() {
     }, 3200);
   }, []);
 
-  // Load public catalog & store config from Firestore in parallel for faster startup
+  // Load public catalog & store config from Firestore independently so live prices unlock immediately
   const loadPublicCatalog = useCallback(async () => {
     setPricesLoading(true);
     setPricesError(false);
 
-    const [cfgRes, pkgRes, prodRes] = await Promise.allSettled([
-      getDoc(doc(db, 'storeConfig', 'public')),
-      getDocs(query(collection(db, 'packages'), limit(100))),
-      getDocs(query(collection(db, 'products'), limit(50))),
-    ]);
+    const packagesTask = getDocs(query(collection(db, 'packages'), limit(100)))
+      .then((pkgSnap) => {
+        let nextPackages: Record<GameId, DiamondPackage[]> = DEFAULT_PACKAGES_BY_GAME;
 
-    let nextStoreConfig: OwnerQrConfig = storeConfigRef.current;
-    if (cfgRes.status === 'fulfilled') {
-      const cfgSnap = cfgRes.value;
-      if (cfgSnap.exists()) {
+        if (!pkgSnap.empty) {
+          const grouped: Record<GameId, (DiamondPackage & { sortOrder: number })[]> = {
+            freefire: [],
+            mlbb: [],
+            roblox: [],
+            capcut: [],
+            hayday: [],
+          };
+          pkgSnap.docs.forEach((docSnap) => {
+            const d = docSnap.data();
+            const gId = d.gameId as GameId;
+            if (
+              gId !== 'freefire' &&
+              gId !== 'mlbb' &&
+              gId !== 'roblox' &&
+              gId !== 'capcut' &&
+              gId !== 'hayday'
+            )
+              return;
+            if (d.active === false) return;
+            grouped[gId].push({
+              id: docSnap.id,
+              title: String(d.title || ''),
+              bonus: d.bonus ? String(d.bonus) : undefined,
+              priceUsd: Number(d.priceUsd || 0),
+              tag:
+                gId === 'roblox'
+                  ? { km: 'កញ្ចប់លក់ដាច់ខ្លាំង', en: 'Best Seller' }
+                  : d.tagKm || d.tagEn
+                    ? {
+                        km:
+                          String(d.tagKm || d.tagEn).trim() === 'ពេញនិយម'
+                            ? 'កញ្ចប់លក់ដាច់ខ្លាំង'
+                            : String(d.tagKm || d.tagEn),
+                        en:
+                          String(d.tagEn || d.tagKm).trim() === 'Popular'
+                            ? 'Best Seller'
+                            : String(d.tagEn || d.tagKm),
+                      }
+                    : undefined,
+              active: d.active !== false,
+              sortOrder: Number(d.sortOrder ?? 999),
+            });
+          });
+
+          nextPackages = {
+            freefire:
+              grouped.freefire.length > 0
+                ? grouped.freefire.sort((a, b) => a.sortOrder - b.sortOrder)
+                : GAMES.freefire.packages,
+            mlbb:
+              grouped.mlbb.length > 0
+                ? grouped.mlbb.sort((a, b) => a.sortOrder - b.sortOrder)
+                : GAMES.mlbb.packages,
+            roblox:
+              grouped.roblox.length > 0
+                ? grouped.roblox.sort((a, b) => a.sortOrder - b.sortOrder)
+                : GAMES.roblox.packages,
+            capcut:
+              grouped.capcut.length > 0
+                ? grouped.capcut.sort((a, b) => a.sortOrder - b.sortOrder)
+                : GAMES.capcut.packages,
+            hayday:
+              grouped.hayday.length > 0
+                ? grouped.hayday.sort((a, b) => a.sortOrder - b.sortOrder)
+                : GAMES.hayday.packages,
+          };
+        }
+
+        setPackagesByGame(nextPackages);
+        const currentTab = activeTabRef.current;
+        const gId: GameId = currentTab === 'shop' ? 'freefire' : currentTab;
+        const liveList = nextPackages[gId];
+        if (liveList.length > 0) {
+          setSelectedPackageId((prevId) =>
+            liveList.some((p) => p.id === prevId)
+              ? prevId
+              : liveList[2]?.id || liveList[0]?.id || ''
+          );
+        }
+
+        writeCachedCatalog({
+          storeConfig: storeConfigRef.current,
+          packagesByGame: nextPackages,
+          shopProducts: shopProductsRef.current,
+          savedAt: Date.now(),
+        });
+
+        setPricesVerified(true);
+        setPricesError(false);
+        setPricesLoading(false);
+
+        // Warm up CheckoutModal chunk in background so tapping Pay opens instantly
+        window.setTimeout(() => {
+          void import('./components/CheckoutModal');
+        }, 1000);
+        return nextPackages;
+      })
+      .catch((err) => {
+        console.warn('Could not load live packages:', err);
+        setPricesVerified(false);
+        setPricesError(true);
+        setPricesLoading(false);
+        return null;
+      });
+
+    const configTask = getDoc(doc(db, 'storeConfig', 'public'))
+      .then((cfgSnap) => {
+        if (!cfgSnap.exists()) return null;
         const d = cfgSnap.data();
         const rawPhone = d.phone !== undefined ? String(d.phone).trim() : DEFAULT_OWNER_QR.phone;
         const resolvedPhone = rawPhone === '012 998 450' ? DEFAULT_OWNER_QR.phone : rawPhone;
-        nextStoreConfig = {
+        const nextStoreConfig: OwnerQrConfig = {
           storeName: String(d.storeName || DEFAULT_OWNER_QR.storeName),
           bankName: String(d.bankName || DEFAULT_OWNER_QR.bankName),
           accountName: String(d.accountName || DEFAULT_OWNER_QR.accountName),
@@ -274,15 +377,17 @@ export default function App() {
             : DEFAULT_OWNER_QR.khrKhqrPayload,
         };
         setStoreConfig(nextStoreConfig);
-      }
-    } else {
-      handleFirestoreError(cfgRes.reason, OperationType.GET, 'storeConfig/public');
-    }
+        return nextStoreConfig;
+      })
+      .catch((err) => {
+        console.warn('Could not load storeConfig/public:', err);
+        return null;
+      });
 
-    let nextProducts: ShopProduct[] = shopProductsRef.current;
-    if (prodRes.status === 'fulfilled') {
-      const prodSnap = prodRes.value;
-      if (!prodSnap.empty) {
+    // Non-blocking background refresh for Online Shop products
+    void getDocs(query(collection(db, 'products'), limit(50)))
+      .then((prodSnap) => {
+        if (prodSnap.empty) return;
         const loadedProducts = prodSnap.docs
           .map((docSnap) => {
             const d = docSnap.data();
@@ -303,117 +408,23 @@ export default function App() {
           })
           .filter((p) => p.active)
           .sort((a, b) => a.sortOrder - b.sortOrder);
-
         if (loadedProducts.length > 0) {
-          nextProducts = loadedProducts;
           setShopProducts(loadedProducts);
         }
-      }
-    } else {
-      handleFirestoreError(prodRes.reason, OperationType.LIST, 'products');
-    }
-
-    if (pkgRes.status === 'fulfilled') {
-      const pkgSnap = pkgRes.value;
-      let nextPackages: Record<GameId, DiamondPackage[]> = DEFAULT_PACKAGES_BY_GAME;
-
-      if (!pkgSnap.empty) {
-        const grouped: Record<GameId, (DiamondPackage & { sortOrder: number })[]> = {
-          freefire: [],
-          mlbb: [],
-          roblox: [],
-          capcut: [],
-          hayday: [],
-        };
-        pkgSnap.docs.forEach((docSnap) => {
-          const d = docSnap.data();
-          const gId = d.gameId as GameId;
-          if (
-            gId !== 'freefire' &&
-            gId !== 'mlbb' &&
-            gId !== 'roblox' &&
-            gId !== 'capcut' &&
-            gId !== 'hayday'
-          )
-            return;
-          if (d.active === false) return;
-          grouped[gId].push({
-            id: docSnap.id,
-            title: String(d.title || ''),
-            bonus: d.bonus ? String(d.bonus) : undefined,
-            priceUsd: Number(d.priceUsd || 0),
-            tag:
-              gId === 'roblox'
-                ? { km: 'កញ្ចប់លក់ដាច់ខ្លាំង', en: 'Best Seller' }
-                : d.tagKm || d.tagEn
-                  ? {
-                      km:
-                        String(d.tagKm || d.tagEn).trim() === 'ពេញនិយម'
-                          ? 'កញ្ចប់លក់ដាច់ខ្លាំង'
-                          : String(d.tagKm || d.tagEn),
-                      en:
-                        String(d.tagEn || d.tagKm).trim() === 'Popular'
-                          ? 'Best Seller'
-                          : String(d.tagEn || d.tagKm),
-                    }
-                  : undefined,
-            active: d.active !== false,
-            sortOrder: Number(d.sortOrder ?? 999),
-          });
-        });
-
-        nextPackages = {
-          freefire:
-            grouped.freefire.length > 0
-              ? grouped.freefire.sort((a, b) => a.sortOrder - b.sortOrder)
-              : GAMES.freefire.packages,
-          mlbb:
-            grouped.mlbb.length > 0
-              ? grouped.mlbb.sort((a, b) => a.sortOrder - b.sortOrder)
-              : GAMES.mlbb.packages,
-          roblox:
-            grouped.roblox.length > 0
-              ? grouped.roblox.sort((a, b) => a.sortOrder - b.sortOrder)
-              : GAMES.roblox.packages,
-          capcut:
-            grouped.capcut.length > 0
-              ? grouped.capcut.sort((a, b) => a.sortOrder - b.sortOrder)
-              : GAMES.capcut.packages,
-          hayday:
-            grouped.hayday.length > 0
-              ? grouped.hayday.sort((a, b) => a.sortOrder - b.sortOrder)
-              : GAMES.hayday.packages,
-        };
-      }
-
-      setPackagesByGame(nextPackages);
-      const currentTab = activeTabRef.current;
-      const gId: GameId = currentTab === 'shop' ? 'freefire' : currentTab;
-      const liveList = nextPackages[gId];
-      if (liveList.length > 0) {
-        setSelectedPackageId((prevId) =>
-          liveList.some((p) => p.id === prevId)
-            ? prevId
-            : liveList[2]?.id || liveList[0]?.id || ''
-        );
-      }
-
-      writeCachedCatalog({
-        storeConfig: nextStoreConfig,
-        packagesByGame: nextPackages,
-        shopProducts: nextProducts,
-        savedAt: Date.now(),
+      })
+      .catch((err) => {
+        console.warn('Could not load products:', err);
       });
 
-      setPricesVerified(true);
-      setPricesError(false);
-    } else {
-      handleFirestoreError(pkgRes.reason, OperationType.LIST, 'packages');
-      setPricesVerified(false);
-      setPricesError(true);
+    const [loadedPkgs, loadedCfg] = await Promise.all([packagesTask, configTask]);
+    if (loadedPkgs && loadedCfg) {
+      writeCachedCatalog({
+        storeConfig: loadedCfg,
+        packagesByGame: loadedPkgs,
+        shopProducts: shopProductsRef.current,
+        savedAt: Date.now(),
+      });
     }
-
-    setPricesLoading(false);
   }, []);
 
   // Auth listener
@@ -1890,7 +1901,7 @@ export default function App() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-pink-200/20 bg-[#28162f]/80 backdrop-blur-md">
+      <footer className="border-t border-pink-200/20 bg-[#28162f]/90">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-400">
           <div className="space-y-1">
             <p className="text-sm font-extrabold text-white">{storeConfig.storeName}</p>

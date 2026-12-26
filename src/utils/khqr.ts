@@ -1,4 +1,3 @@
-import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 
 interface TlvItem {
@@ -200,7 +199,8 @@ export function buildDynamicKhqr(
   };
 }
 
-function tryDecodeRegion(
+async function tryDecodeRegion(
+  jsQR: (typeof import('jsqr'))['default'],
   img: HTMLImageElement,
   sx: number,
   sy: number,
@@ -208,7 +208,7 @@ function tryDecodeRegion(
   sh: number,
   targetSize: number,
   highContrast: boolean
-): string | null {
+): Promise<string | null> {
   const scale = Math.min(2, targetSize / Math.max(sw, sh));
   const w = Math.max(64, Math.round(sw * scale));
   const h = Math.max(64, Math.round(sh * scale));
@@ -244,14 +244,15 @@ function tryDecodeRegion(
 
 /**
  * Attempts to decode an EMVCo / Bakong KHQR string from an uploaded QR image or data URL.
- * Tests full image, center crops (for decorated/framed ABA QR screenshots), and high-contrast pass.
+ * Lazily imports jsqr so normal checkout loads without the QR image decoder bundle.
  */
-export function decodeKhqrFromImageSrc(src: string): Promise<string | null> {
+export async function decodeKhqrFromImageSrc(src: string): Promise<string | null> {
+  const { default: jsQR } = await import('jsqr');
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onerror = () => resolve(null);
-    img.onload = () => {
+    img.onload = async () => {
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
       if (!w || !h) {
@@ -268,7 +269,7 @@ export function decodeKhqrFromImageSrc(src: string): Promise<string | null> {
 
       for (const highContrast of [false, true]) {
         for (const [sx, sy, sw, sh] of regions) {
-          const hit = tryDecodeRegion(img, sx, sy, sw, sh, 640, highContrast);
+          const hit = await tryDecodeRegion(jsQR, img, sx, sy, sw, sh, 640, highContrast);
           if (hit) {
             resolve(hit);
             return;

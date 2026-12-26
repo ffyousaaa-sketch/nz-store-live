@@ -638,8 +638,8 @@ export function CheckoutModal({
 
   // Instant Bakong auto-detection:
   // 1) Immediately checks whenever customer returns from ABA / Bakong app (visibilitychange / pageshow / focus)
-  //    plus a second check 4.5s later in case mobile data or Bakong indexing took a moment
-  // 2) Gently polls every 6s (up to 35 checks ≈ 3.5 min) while KHQR is visible so receipt pops up & opens chat automatically
+  //    plus a second check 4.3s later (clears server 3.5s cooldown) in case mobile data or Bakong indexing took a moment
+  // 2) Gently polls every 4.5s (up to 35 checks ≈ 2.6 min) while KHQR is visible so receipt pops up automatically
   useEffect(() => {
     if (!checkout || confirmedOrder || confirmStep || !dynamicQrPayload) return;
 
@@ -672,10 +672,10 @@ export function CheckoutModal({
       if (returnTimer2) clearTimeout(returnTimer2);
       returnTimer1 = setTimeout(() => {
         void runBakongCheck(true);
-      }, 1500);
+      }, 600);
       returnTimer2 = setTimeout(() => {
         void runBakongCheck(true);
-      }, 5000);
+      }, 4300);
     };
 
     const onVisibilityChange = () => {
@@ -684,20 +684,20 @@ export function CheckoutModal({
         return;
       }
       if (document.visibilityState === 'visible') {
-        scheduleReturnCheck(1500);
+        scheduleReturnCheck(1200);
       }
     };
 
     const onWindowReturn = () => {
       if (document.visibilityState === 'visible') {
-        scheduleReturnCheck(1500);
+        scheduleReturnCheck(1200);
       }
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowReturn);
     window.addEventListener('pageshow', onWindowReturn);
-    const interval = setInterval(triggerSilentCheck, 6_000);
+    const interval = setInterval(triggerSilentCheck, 4_500);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -1308,7 +1308,7 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="sticky bottom-0 -mx-6 -mb-6 px-5 sm:px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-[#120e22]/98 backdrop-blur-md border-t border-white/10 space-y-3">
+            <div className="sticky bottom-0 -mx-6 -mb-6 px-5 sm:px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-[#120e22] border-t border-white/10 space-y-3">
               {verifyNotice && (
                 <div className="flex items-start gap-2.5 rounded-xl bg-rose-500/14 border border-rose-400/45 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-100 leading-[1.65]">
                   <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />

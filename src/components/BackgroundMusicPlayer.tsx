@@ -162,7 +162,7 @@ export function BackgroundMusicPlayer({ lang }: BackgroundMusicPlayerProps) {
         onClick={handleToggle}
         aria-label={isPlaying ? 'Pause background music' : 'Play background music'}
         aria-pressed={isPlaying}
-        className={`fixed bottom-5 right-4 sm:right-6 z-40 inline-flex items-center gap-2 min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold backdrop-blur-md border shadow-xl transition-all cursor-pointer ${
+        className={`fixed bottom-5 right-4 sm:right-6 z-40 inline-flex items-center gap-2 min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold border shadow-xl transition-all cursor-pointer ${
           isPlaying
             ? 'bg-[#17112b]/95 text-white border-[#ff1e8a]/60 shadow-[#ff1e8a]/25'
             : 'bg-[#120e22]/90 text-slate-200 border-white/15 hover:border-[#22d3ee]/50 hover:text-white'
