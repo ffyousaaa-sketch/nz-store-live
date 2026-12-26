@@ -149,7 +149,7 @@ export function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [checkingBakong, setCheckingBakong] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
-  const [failedChecks, setFailedChecks] = useState(0);
+  const [bakongUnavailable, setBakongUnavailable] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [savingQrCard, setSavingQrCard] = useState(false);
   const [payCurrency, setPayCurrency] = useState<'USD' | 'KHR'>('USD');
@@ -300,7 +300,7 @@ export function CheckoutModal({
     setSubmitting(false);
     setCheckingBakong(false);
     setVerifyNotice(null);
-    setFailedChecks(0);
+    setBakongUnavailable(false);
     setCooldownSec(0);
     setPayCurrency('USD');
     savedOrderRef.current = null;
@@ -503,13 +503,18 @@ export function CheckoutModal({
 
         if (data.configured === false) {
           autoPollStoppedRef.current = true;
+          setBakongUnavailable(true);
           if (!silent) {
-            setConfirmStep(true);
+            setVerifyNotice(
+              lang === 'km'
+                ? `ប្រព័ន្ធពិនិត្យអូតូមិនទាន់បើក — បើបានផ្ទេរលុយ ABA រួចហើយ សូមផ្ញើរូបវិក្កយបត្រទៅផេក ${MESSENGER_PAGE_NAME}។`
+                : `Auto-verification is offline — if you already paid, send your ABA slip to ${MESSENGER_PAGE_NAME}.`
+            );
           } else {
             setVerifyNotice(
               lang === 'km'
-                ? `ប្រព័ន្ធពិនិត្យអូតូមិនទាន់បើក — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ផ្ទាល់។`
-                : `Auto-verification is offline — please send your ABA slip to ${MESSENGER_PAGE_NAME} Messenger.`
+                ? `ប្រព័ន្ធពិនិត្យអូតូមិនទាន់បើក — បើបានផ្ទេរលុយ ABA រួចហើយ សូមផ្ញើរូបវិក្កយបត្រទៅផេក ${MESSENGER_PAGE_NAME}។`
+                : `Auto-verification is offline — if you already paid, send your ABA slip to ${MESSENGER_PAGE_NAME}.`
             );
           }
           return;
@@ -517,6 +522,7 @@ export function CheckoutModal({
 
         if (data.paid === true) {
           autoPollStoppedRef.current = true;
+          setBakongUnavailable(false);
           const saved = await persistOrderOnce(checkout, false);
           const finalOrder = saved || buildOrderRecord(checkout);
           if (!saved) {
@@ -555,13 +561,13 @@ export function CheckoutModal({
 
         if (data.tokenInvalid) {
           autoPollStoppedRef.current = true;
+          setBakongUnavailable(true);
           setVerifyNotice(
             lang === 'km'
-              ? `ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — សូមផ្ញើវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ផ្ទាល់។`
-              : `Auto-verification is updating — please send your ABA slip directly to ${MESSENGER_PAGE_NAME} Messenger.`
+              ? `ប្រព័ន្ធពិនិត្យអូតូកំពុងបច្ចុប្បន្នភាព — បើបានបង់រួចហើយ សូមផ្ញើរូបវិក្កយបត្រ ABA ទៅផេក ${MESSENGER_PAGE_NAME}។`
+              : `Auto-verification is updating — if you already paid, send your ABA slip to ${MESSENGER_PAGE_NAME}.`
           );
           if (!silent) {
-            setFailedChecks((prev) => prev + 1);
             setCooldownSec(4);
           }
           return;
@@ -576,9 +582,9 @@ export function CheckoutModal({
         }
 
         if (data.temporaryError) {
+          setBakongUnavailable(true);
           if (!silent) {
             setCooldownSec(3);
-            setFailedChecks((prev) => prev + 1);
             const codeHint =
               typeof data.bakongStatus === 'number' && data.bakongStatus > 0
                 ? ` (${data.bakongStatus})`
@@ -587,20 +593,21 @@ export function CheckoutModal({
                   : '';
             setVerifyNotice(
               lang === 'km'
-                ? `ប្រព័ន្ធធនាគារកំពុងយឺតបន្តិច${codeHint} — សូមចុចពិនិត្យម្តងទៀត ឬចុចប៊ូតុងខៀវខាងក្រោមផ្ញើចូលផេក Eiisa Gaming។`
-                : `Bakong server is momentarily slow${codeHint} — please retry or tap the blue button below.`
+                ? `ប្រព័ន្ធធនាគារ Bakong កំពុងដាច់/ជួសជុលបណ្ដោះអាសន្ន${codeHint}។ សូមរង់ចាំបន្តិចហើយចុចពិនិត្យម្តងទៀត — បើបានផ្ទេរលុយ ABA រួចហើយ សូមប្រើតំណខាងក្រោមដើម្បីផ្ញើរូបស្គ្រីនទៅផេក។`
+                : `Bakong server is temporarily unavailable${codeHint}. Please retry shortly — if you already transferred via ABA, use the link below to send your slip.`
             );
           }
           return;
         }
 
+        // Bakong responded normally and confirmed NO payment yet: keep fallback hidden!
+        setBakongUnavailable(false);
         if (!silent) {
-          setFailedChecks((prev) => prev + 1);
           setCooldownSec(4);
           setVerifyNotice(
             lang === 'km'
-              ? 'រកមិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើជាមុនសិន រួចរង់ចាំ 5 វិនាទី ហើយចុចពិនិត្យម្តងទៀត។'
-              : 'Payment not detected yet! Please scan and pay the KHQR above first, wait 5 seconds, then check again.'
+              ? 'មិនទាន់ឃើញលុយចូលទេ! សូមស្កេនបង់ប្រាក់តាម KHQR ខាងលើសិន ពេលលុយចូលវិក្កយបត្រនឹងលោតឡើង Auto ភ្លាមៗ។'
+              : 'Payment not received yet! Please scan and pay the KHQR above first — your receipt will pop up automatically once paid.'
           );
         }
       } catch {
@@ -610,9 +617,15 @@ export function CheckoutModal({
         if (silent) {
           if (consecutiveNetErrorsRef.current >= 5) {
             autoPollStoppedRef.current = true;
+            setBakongUnavailable(true);
           }
         } else {
-          setConfirmStep(true);
+          setBakongUnavailable(true);
+          setVerifyNotice(
+            lang === 'km'
+              ? `មិនអាចភ្ជាប់ទៅប្រព័ន្ធពិនិត្យបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយចុចម្តងទៀត ឬបើបានបង់រួចហើយផ្ញើរូប ABA ទៅផេក ${MESSENGER_PAGE_NAME}។`
+              : `Could not reach verification server. Please retry, or if already paid send your ABA slip to ${MESSENGER_PAGE_NAME}.`
+          );
         }
       } finally {
         inFlightCheckRef.current = false;
@@ -738,7 +751,7 @@ export function CheckoutModal({
     setDynamicQrDataUrl(null);
     setDynamicAmountText(null);
     setVerifyNotice(null);
-    setFailedChecks(0);
+    setBakongUnavailable(false);
     setCooldownSec(0);
     inFlightCheckRef.current = false;
     autoPollStoppedRef.current = false;
@@ -832,8 +845,8 @@ export function CheckoutModal({
       }
       onToast(
         lang === 'km'
-          ? `ចេញវិក្កយបត្ររួចរាល់! សូមចុចប៊ូតុងខៀវផ្ញើចូលឆាត ${MESSENGER_PAGE_NAME} ✅`
-          : `Receipt ready! Tap the blue button to send to ${MESSENGER_PAGE_NAME} ✅`
+          ? `សូមផ្ញើរូបវិក្កយបត្រ ABA ទៅឆាតផេក ${MESSENGER_PAGE_NAME} ដើម្បីពិនិត្យ!`
+          : `Please send your ABA slip screenshot to ${MESSENGER_PAGE_NAME} for verification!`
       );
     } catch {
       onToast(
@@ -891,13 +904,13 @@ export function CheckoutModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[84dvh] sm:max-h-[92vh] overflow-y-auto bg-[#120e22] border border-white/15 rounded-2xl shadow-2xl"
+        className="w-full max-w-lg max-h-[85dvh] sm:max-h-[90vh] flex flex-col overflow-hidden bg-[#120e22] border border-white/15 rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 px-6 py-4 bg-[#120e22]/95 border-b border-white/10">
-          <div>
-            <h2 id="checkout-modal-title" className="text-base font-bold text-white">
+        {/* Header (solid & outside scroll container so iOS Safari never overlaps content) */}
+        <div className="shrink-0 flex items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-[#120e22] border-b border-white/10">
+          <div className="min-w-0">
+            <h2 id="checkout-modal-title" className="text-base font-bold text-white truncate">
               {confirmedOrder
                 ? verifiedPayment
                   ? lang === 'km'
@@ -916,7 +929,7 @@ export function CheckoutModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -924,7 +937,7 @@ export function CheckoutModal({
 
         {confirmedOrder && verifiedPayment ? (
           /* OFFICIAL GREEN PAID RECEIPT — UNLOCKED ONLY AFTER BAKONG VERIFIES PAYMENT */
-          <div className="p-6 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-5">
             <div className="text-center space-y-2.5 py-1">
               <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/15">
                 <CheckCircle2 className="w-9 h-9 text-emerald-400" />
@@ -1056,8 +1069,8 @@ export function CheckoutModal({
             </div>
           </div>
         ) : confirmedOrder ? (
-          /* PENDING VERIFICATION FALLBACK — WHEN MANUAL CHECK IS NEEDED */
-          <div className="p-6 space-y-6">
+          /* PENDING VERIFICATION FALLBACK — ONLY WHEN BAKONG IS UNAVAILABLE */
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-5">
             <div className="text-center space-y-3 py-2">
               <div className="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/40 flex items-center justify-center mx-auto">
                 <Clock className="w-8 h-8 text-amber-300" />
@@ -1115,35 +1128,29 @@ export function CheckoutModal({
             </div>
 
             <div className="space-y-3 pt-1">
-              <div className="rounded-2xl bg-[#ff1e8a]/18 border-2 border-[#ff4da6]/85 px-4 py-3.5 text-center space-y-1.5 shadow-[0_0_20px_rgba(255,30,138,0.24)]">
-                <p className="text-base sm:text-lg font-extrabold text-white leading-[1.65]">
+              <div className="rounded-2xl bg-amber-500/12 border border-amber-400/50 px-4 py-3 text-center space-y-1">
+                <p className="text-sm sm:text-base font-extrabold text-amber-200 leading-[1.65]">
                   {lang === 'km'
-                    ? 'វិក្កយបត្រចេញរួចរាល់!'
-                    : 'Your Receipt Is Ready!'}
+                    ? '⚠️ មិនទាន់បានបញ្ជាក់លុយចូលទេ'
+                    : '⚠️ Payment Not Verified Yet'}
                 </p>
-                <p className="text-sm sm:text-base font-bold text-pink-100 leading-[1.75]">
+                <p className="text-xs sm:text-sm font-semibold text-amber-100/90 leading-[1.7]">
                   {lang === 'km'
-                    ? `សូមថតវិក្កយបត្រទុក រួចចុចប៊ូតុងពណ៌ខៀវខាងក្រោមដើម្បីផ្ញើចូលផេក ${MESSENGER_PAGE_NAME} ក្រុមការងារដាក់ជូនភ្លាម!`
-                    : `Save a screenshot, then tap the big blue button below to send your receipt to ${MESSENGER_PAGE_NAME}!`}
+                    ? `ប្រើសម្រាប់តែភ្ញៀវដែលបានផ្ទេរលុយ ABA រួចហើយប៉ុណ្ណោះ។ សូមភ្ជាប់រូបស្គ្រីន ABA ក្នុងឆាត ${MESSENGER_PAGE_NAME} ដើម្បីម្ចាស់ហាងពិនិត្យ!`
+                    : `For customers who already transferred via ABA only. Attach your ABA slip screenshot in ${MESSENGER_PAGE_NAME} chat for Admin review.`}
                 </p>
-                <div className="flex items-center justify-center gap-1.5 text-amber-300 font-extrabold text-sm pt-0.5 animate-bounce">
-                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
-                  <span>{lang === 'km' ? 'ចុចប៊ូតុងខាងក្រោមនេះ!' : 'TAP HERE BELOW!'}</span>
-                  <ArrowDown className="w-5 h-5" aria-hidden="true" />
-                </div>
               </div>
               <a
                 href={buildMessengerHref(confirmedOrder, null)}
                 onClick={() => handleMessengerClick(confirmedOrder, null)}
-                className="w-full inline-flex items-center justify-center gap-2.5 min-h-14 px-5 py-3.5 rounded-2xl text-base sm:text-lg font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border-2 border-sky-200/80 shadow-[0_0_26px_rgba(0,132,255,0.55)] transition-transform active:scale-[0.98]"
+                className="w-full inline-flex items-center justify-center gap-2.5 min-h-12 px-5 py-3 rounded-xl text-sm sm:text-base font-bold text-white bg-[#0084FF] hover:bg-[#0070DB] border border-sky-200/60 transition-colors"
               >
-                <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <span className="text-center leading-snug">
                   {lang === 'km'
-                    ? `សូមចុចនៅទីនេះបន្តទៀត ${MESSENGER_PAGE_NAME}`
-                    : `Tap Here to Continue — ${MESSENGER_PAGE_NAME}`}
+                    ? `ផ្ញើរូបវិក្កយបត្រ ABA ទៅ ${MESSENGER_PAGE_NAME}`
+                    : `Send ABA Slip to ${MESSENGER_PAGE_NAME}`}
                 </span>
-                <MousePointerClick className="w-5 h-5 shrink-0 text-amber-200" aria-hidden="true" />
               </a>
               <button
                 type="button"
@@ -1156,7 +1163,8 @@ export function CheckoutModal({
           </div>
         ) : (
           /* KHQR SCAN & VERIFY SCREEN */
-          <div className="p-6 space-y-5">
+          <>
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#090710] border border-white/10">
               <div className="min-w-0">
                 <p className="text-xs text-slate-400">{checkout.subtitle}</p>
@@ -1308,9 +1316,11 @@ export function CheckoutModal({
               </div>
             </div>
 
-            <div className="sticky bottom-0 -mx-6 -mb-6 px-5 sm:px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-[#120e22] border-t border-white/10 space-y-3">
+          </div>
+
+          <div className="shrink-0 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] bg-[#120e22] border-t border-white/10 space-y-2.5">
               {verifyNotice && (
-                <div className="flex items-start gap-2.5 rounded-xl bg-rose-500/14 border border-rose-400/45 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-100 leading-[1.65]">
+                <div className="flex items-start gap-2.5 rounded-xl bg-rose-500/14 border border-rose-400/45 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-100 leading-[1.6]">
                   <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{verifyNotice}</span>
                 </div>
@@ -1318,12 +1328,12 @@ export function CheckoutModal({
 
               {confirmStep ? (
                 <div className="space-y-2.5">
-                  <div className="flex items-start gap-2 rounded-xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-amber-100 leading-[1.65]">
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-amber-100 leading-[1.6]">
                     <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                       {lang === 'km'
-                        ? `តើអ្នកបានស្កេនផ្ទេរប្រាក់ ${activeAmountText} ចូល ABA រួចរាល់ហើយមែនទេ?`
-                        : `Have you already transferred ${activeAmountText} via ABA?`}
+                        ? `⚠️ ប្រើតែពេលអ្នកបានស្កេនផ្ទេរប្រាក់ ${activeAmountText} ចូល ABA រួចរាល់ហើយប៉ុណ្ណោះ!`
+                        : `⚠️ Use ONLY if you have already transferred ${activeAmountText} via ABA!`}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1331,7 +1341,7 @@ export function CheckoutModal({
                       type="button"
                       disabled={submitting}
                       onClick={() => setConfirmStep(false)}
-                      className="min-h-12 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer"
+                      className="min-h-11 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer"
                     >
                       {lang === 'km' ? 'មិនទាន់បានបង់' : 'Not Paid Yet'}
                     </button>
@@ -1339,30 +1349,30 @@ export function CheckoutModal({
                       type="button"
                       disabled={submitting}
                       onClick={handleManualPendingConfirm}
-                      className="min-h-12 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border border-sky-200/60 transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-[#0084FF]/35"
+                      className="min-h-11 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#0084FF] hover:bg-[#0070DB] border border-sky-200/50 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {submitting
                         ? lang === 'km'
-                          ? 'កំពុងចេញ...'
-                          : 'Creating...'
+                          ? 'កំពុងបើក...'
+                          : 'Opening...'
                         : lang === 'km'
-                          ? 'បាទ/ចាស ចេញវិក្កយបត្រ'
-                          : 'Yes, Show Receipt'}
+                          ? 'បានបង់ហើយ ផ្ញើរូប ABA'
+                          : 'Yes, Send ABA Slip'}
                     </button>
                   </div>
                 </div>
               ) : (
                 <>
-                  <p className="text-xs sm:text-sm text-amber-300 text-center font-bold leading-snug">
+                  <p className="text-xs text-amber-300 text-center font-bold leading-snug">
                     {lang === 'km'
-                      ? `បង់ប្រាក់រួច ចុចប៊ូតុងខាងក្រោមដើម្បីចេញវិក្កយបត្រ & ផ្ញើចូលផេក ${MESSENGER_PAGE_NAME}!`
-                      : `Once paid, tap below to get your receipt & message ${MESSENGER_PAGE_NAME}!`}
+                      ? 'ស្កេនបង់ប្រាក់រួច វិក្កយបត្រនឹងលោតឡើង Auto ភ្លាមៗ!'
+                      : 'Once you pay, your receipt will pop up automatically!'}
                   </p>
                   <button
                     type="button"
                     disabled={checkingBakong || cooldownSec > 0}
                     onClick={handleVerifyPayment}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-13 px-5 py-3.5 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-60 shadow-lg shadow-[#ff1e8a]/30"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-12 px-5 py-3 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#ff1e8a] hover:bg-[#d9046c] transition-colors cursor-pointer disabled:opacity-60 shadow-lg shadow-[#ff1e8a]/25"
                   >
                     {checkingBakong ? (
                       <>
@@ -1385,42 +1395,30 @@ export function CheckoutModal({
                     ) : (
                       <span>
                         {lang === 'km'
-                          ? 'ខ្ញុំបានបង់ប្រាក់រួចហើយ — ចេញវិក្កយបត្រ'
-                          : 'I Have Paid — Get Receipt Now'}
+                          ? 'ពិនិត្យលុយចូល (ក្រោយបង់ប្រាក់រួច)'
+                          : 'Verify Payment (After Paying)'}
                       </span>
                     )}
                   </button>
 
-                  {failedChecks >= 1 && (
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-amber-300 animate-bounce">
-                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                        <span>
-                          {lang === 'km'
-                            ? 'បើបង់រួចហើយ ចុចប៊ូតុងពណ៌ខៀវនេះ!'
-                            : 'Already paid? Tap this blue button!'}
-                        </span>
-                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmStep(true)}
-                        className="w-full inline-flex items-center justify-center gap-2 min-h-13 px-4 py-3 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#0084FF] hover:bg-[#0070DB] border-2 border-sky-200/80 shadow-[0_0_22px_rgba(0,132,255,0.45)] cursor-pointer transition-transform active:scale-[0.98]"
-                      >
-                        <MessageCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-                        <span className="leading-snug">
-                          {lang === 'km'
-                            ? `សូមចុចនៅទីនេះបន្តទៀត ${MESSENGER_PAGE_NAME}`
-                            : `Tap Here to Continue — ${MESSENGER_PAGE_NAME}`}
-                        </span>
-                        <MousePointerClick className="w-4 h-4 shrink-0 text-amber-200" aria-hidden="true" />
-                      </button>
-                    </div>
+                  {bakongUnavailable && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmStep(true)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-xl text-xs font-semibold text-sky-300 hover:text-white bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {lang === 'km'
+                          ? `បើបានបង់រួចហើយ → ផ្ញើរូបស្គ្រីន ABA ទៅផេក ${MESSENGER_PAGE_NAME}`
+                          : `Already paid? Send ABA slip to ${MESSENGER_PAGE_NAME}`}
+                      </span>
+                    </button>
                   )}
                 </>
               )}
-            </div>
           </div>
+          </>
         )}
       </div>
     </div>
